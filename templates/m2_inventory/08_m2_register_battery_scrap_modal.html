@@ -1,0 +1,309 @@
+{% extends "layout/base.html" %}
+{% block title %}Battery intake &amp; HazMat scrap control, VoltFleet{% endblock %}
+{% block page_title %}Battery intake &amp; HazMat scrap control{% endblock %}
+{% block page_subtitle %}Serial intake validation, stock-take &amp; disposal compliance{% endblock %}
+
+{% block topbar_actions %}
+<a href="{{ url_for('m2.inventory') }}" class="btn btn--card">
+  <span>Back to catalog</span>
+</a>
+{% endblock %}
+
+{% block content %}
+<div class="grid-2">
+  <!-- Panel 1: Process 2.1 Register Incoming Battery Pack -->
+  <section class="sheet form-stack">
+    <div class="band-head" style="margin-bottom:0;">
+      <div>
+        <h2 class="band-title">Register incoming battery pack</h2>
+        <div class="band-meta">Validates serial barcode format and catalog voltage</div>
+      </div>
+      <span class="badge badge--ok">Auto SoH &amp; Grade</span>
+    </div>
+    <form method="POST" action="{{ url_for('m2.create_battery') }}" class="form-stack">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <div class="form-grid-2">
+        <label class="field">
+          <span class="field-label">Battery serial barcode</span>
+          <input type="text" name="battery_serial_no" class="input" placeholder="BAT-SN-2026-0905" required>
+        </label>
+        <label class="field">
+          <span class="field-label">Linked catalog part</span>
+          <select name="part_id" class="input" required>
+            {% for p in parts if p.category == 'Battery Pack' and p.health_status not in ('Quarantined', 'Discontinued') %}
+            <option value="{{ p.part_id }}">{{ p.part_id }} {{ p.part_name }}</option>
+            {% endfor %}
+          </select>
+        </label>
+      </div>
+      <div class="form-grid-3">
+        <label class="field">
+          <span class="field-label">Nominal voltage (V)</span>
+          <input type="number" step="0.01" name="nominal_voltage_v" class="input fig" value="400.00" required>
+        </label>
+        <label class="field">
+          <span class="field-label">Initial capacity (kWh)</span>
+          <input type="number" step="0.01" name="initial_capacity_kwh" class="input fig" value="75.00" required>
+        </label>
+        <label class="field">
+          <span class="field-label">Tested capacity (kWh)</span>
+          <input type="number" step="0.01" name="current_capacity_kwh" class="input fig" value="72.00" required>
+        </label>
+      </div>
+      <div class="form-grid-3">
+        <label class="field">
+          <span class="field-label">Cycle count</span>
+          <input type="number" name="cycle_count" class="input fig" value="0" min="0" required>
+        </label>
+        <label class="field">
+          <span class="field-label">Target bunker bin</span>
+          <input type="text" name="bin_location" class="input" placeholder="HV-BUNKER-A02" required>
+        </label>
+        <label class="field">
+          <span class="field-label">Originating PO (optional)</span>
+          <select name="po_id" class="input">
+            <option value="">Direct / Harvested (None)</option>
+            {% for po in purchase_orders if po.po_status == 'Received' %}
+            <option value="{{ po.po_id }}">{{ po.po_id }} ({{ po.po_status }})</option>
+            {% endfor %}
+          </select>
+        </label>
+      </div>
+      <div style="display:flex;justify-content:flex-end;margin-top:var(--space-xs);">
+        <button type="submit" class="btn btn--ink">
+          <span class="icon-box"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg></span>
+          <span>Register battery pack</span>
+        </button>
+      </div>
+    </form>
+  </section>
+
+  <!-- Panel 2: Process 2.3 & 2.4 Battery Relocation & HazMat Decommissioning -->
+  {% set matched_bat = (batteries | selectattr('battery_serial_no', 'equalto', selected_serial) | first) if selected_serial else none %}
+  {% set active_bat = matched_bat if matched_bat else (batteries[0] if batteries else none) %}
+  <section class="sheet form-stack">
+    <div class="band-head" style="margin-bottom:0;">
+      <div>
+        <h2 class="band-title">Stock-take relocation &amp; HazMat decommissioning</h2>
+        <div class="band-meta">Mandatory audit remarks &amp; disposal manifest</div>
+      </div>
+      <span class="badge badge--err">DOE HazMat gate</span>
+    </div>
+
+    {% if active_bat %}
+    <form method="POST" action="{{ url_for('m2.relocate_battery', serial_no=active_bat.battery_serial_no) }}" class="form-stack">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <div class="form-grid-2">
+        <label class="field">
+          <span class="field-label">Selected serialized pack</span>
+          <select class="input" onchange="window.location.href='{{ url_for('m2.intake') }}?serial=' + encodeURIComponent(this.value)">
+            {% for b in batteries %}
+            <option value="{{ b.battery_serial_no }}" {% if b.battery_serial_no == active_bat.battery_serial_no %}selected{% endif %}>
+              {{ b.battery_serial_no }} ({{ "%.2f"|format(b.soh_pct) }}% &middot; {{ b.pack_status }})
+            </option>
+            {% endfor %}
+          </select>
+        </label>
+        <div class="field">
+          <span class="field-label">Current pack status</span>
+          <div class="input input--readonly">{{ active_bat.pack_status }}, <code>{{ active_bat.bin_location }}</code></div>
+        </div>
+      </div>
+      <div class="form-grid-2">
+        <label class="field">
+          <span class="field-label">New bin location</span>
+          <input type="text" name="bin_location" class="input" value="{{ active_bat.bin_location }}" required>
+        </label>
+        <label class="field">
+          <span class="field-label">Relocation remarks</span>
+          <input type="text" name="remarks" class="input" placeholder="Moved to HV Bunker B04">
+        </label>
+      </div>
+      <div class="form-grid-2">
+        <label class="field">
+          <span class="field-label">Updated capacity (kWh, optional)</span>
+          <input type="number" step="0.01" min="0.01" name="current_capacity_kwh" class="input fig" value="" placeholder="Keep {{ '%.2f'|format(active_bat.current_capacity_kwh) }}">
+        </label>
+        <label class="field">
+          <span class="field-label">Updated cycle count (optional)</span>
+          <input type="number" min="0" name="cycle_count" class="input fig" value="" placeholder="Keep {{ active_bat.cycle_count }}">
+        </label>
+      </div>
+      <div style="display:flex;justify-content:flex-end;">
+        <button type="submit" class="btn btn--card">Log bin adjustment</button>
+      </div>
+    </form>
+
+    <form method="POST" action="{{ url_for('m2.scrap_battery', serial_no=active_bat.battery_serial_no) }}" class="form-stack" style="border-top:1px solid var(--color-rule);padding-top:var(--space-sm);">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <label class="field">
+        <span class="field-label">Mandatory DOE HazMat disposal manifest (&ge;10 chars)</span>
+        <textarea name="disposal_remarks" class="textarea-box" rows="2" placeholder="DOE HazMat Ref #HZ-901 Thermal Swelling..."></textarea>
+      </label>
+      <div style="display:flex;justify-content:flex-end;">
+        <button type="submit" class="btn btn--danger">
+          <span class="icon-box"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg></span>
+          <span>Confirm Grade C scrap</span>
+        </button>
+      </div>
+    </form>
+    {% endif %}
+  </section>
+</div>
+
+<!-- Row 2: Register Spare Part SKU (Process 2.1) + Stock-Take & ROP Tuning (Process 2.3) -->
+<div class="grid-2" style="margin-top:var(--space-lg);">
+  <section class="sheet form-stack">
+    <div class="band-head" style="margin-bottom:0;">
+      <div>
+        <h2 class="band-title">Register new spare part SKU</h2>
+        <div class="band-meta">Supports 0.00V for non-electrical consumables</div>
+      </div>
+    </div>
+    <form method="POST" action="{{ url_for('m2.create_part') }}" class="form-stack">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <div class="form-grid-2">
+        <label class="field">
+          <span class="field-label">Part SKU</span>
+          <input type="text" name="part_sku" class="input" placeholder="SKU-COOL-EV-10L" required>
+        </label>
+        <label class="field">
+          <span class="field-label">Part name</span>
+          <input type="text" name="part_name" class="input" placeholder="Dielectric Thermal Coolant 10L" required>
+        </label>
+      </div>
+      <div class="form-grid-3">
+        <label class="field">
+          <span class="field-label">Category</span>
+          <select name="category" class="input" required>
+            {% for cat in categories %}
+            <option value="{{ cat }}">{{ cat }}</option>
+            {% endfor %}
+          </select>
+        </label>
+        <label class="field">
+          <span class="field-label">Preferred vendor</span>
+          <select name="preferred_vendor_id" class="input" required>
+            {% for v in vendors %}
+            <option value="{{ v.vendor_id }}">{{ v.vendor_id }} {{ v.company_name }}</option>
+            {% endfor %}
+          </select>
+        </label>
+        <label class="field">
+          <span class="field-label">Nominal voltage (V)</span>
+          <input type="number" step="0.01" min="0" name="nominal_voltage_v" class="input fig" value="0.00" required>
+        </label>
+      </div>
+      <div class="form-grid-3">
+        <label class="field">
+          <span class="field-label">Unit cost (RM)</span>
+          <input type="number" step="0.01" min="0.01" name="unit_cost" class="input fig" value="220.00" required>
+        </label>
+        <label class="field">
+          <span class="field-label">Daily burn rate</span>
+          <input type="number" step="0.01" min="0" name="daily_burn_rate" class="input fig" value="0.50" required>
+        </label>
+        <label class="field">
+          <span class="field-label">Safety stock</span>
+          <input type="number" min="0" name="safety_stock" class="input fig" value="5" required>
+        </label>
+      </div>
+      <div class="form-grid-3">
+        <label class="field">
+          <span class="field-label">Reorder qty</span>
+          <input type="number" min="1" name="reorder_qty" class="input fig" value="10" required>
+        </label>
+        <label class="field">
+          <span class="field-label">Initial stock qty</span>
+          <input type="number" min="0" name="stock_qty" class="input fig" value="0" required>
+        </label>
+        <label class="field">
+          <span class="field-label">Bin location</span>
+          <input type="text" name="bin_location" class="input" placeholder="CHEM-ZONE-C-03" required>
+        </label>
+      </div>
+      <div style="display:flex;justify-content:flex-end;">
+        <button type="submit" class="btn btn--ink">Register spare part SKU</button>
+      </div>
+    </form>
+  </section>
+
+  {% set matched_part = (parts | selectattr('part_id', 'equalto', selected_part) | first) if selected_part else none %}
+  {% set active_part = matched_part if matched_part else (parts[0] if parts else none) %}
+  <section class="sheet form-stack" id="stocktake-panel">
+    <div class="band-head" style="margin-bottom:0;">
+      <div>
+        <h2 class="band-title">Physical stock-take &amp; ROP tuning</h2>
+        <div class="band-meta">Recomputes ROP and writes immutable audit log</div>
+      </div>
+    </div>
+    {% if active_part %}
+    <form method="POST" action="{{ url_for('m2.stocktake_part', part_id=active_part.part_id) }}" class="form-stack">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <div class="form-grid-2">
+        <label class="field">
+          <span class="field-label">Target spare part SKU</span>
+          <select class="input" onchange="window.location.href='{{ url_for('m2.intake') }}?part_id=' + encodeURIComponent(this.value) + '#stocktake-panel'">
+            {% for p in parts %}
+            <option value="{{ p.part_id }}" {% if p.part_id == active_part.part_id %}selected{% endif %}>
+              {{ p.part_id }} {{ p.part_name }} (Stock: {{ p.stock_qty }})
+            </option>
+            {% endfor %}
+          </select>
+        </label>
+        <label class="field">
+          <span class="field-label">New physical stock qty</span>
+          <input type="number" name="stock_qty" class="input fig" value="{{ active_part.stock_qty }}" required>
+        </label>
+      </div>
+      <div class="form-grid-3">
+        <label class="field">
+          <span class="field-label">Safety stock</span>
+          <input type="number" name="safety_stock" class="input fig" value="{{ active_part.safety_stock }}" required>
+        </label>
+        <label class="field">
+          <span class="field-label">Daily burn rate</span>
+          <input type="number" step="0.01" name="daily_burn_rate" class="input fig" value="{{ active_part.daily_burn_rate }}" required>
+        </label>
+        <label class="field">
+          <span class="field-label">Reorder qty</span>
+          <input type="number" name="reorder_qty" class="input fig" value="{{ active_part.reorder_qty }}" required>
+        </label>
+      </div>
+      <div class="form-grid-2">
+        <label class="field">
+          <span class="field-label">Bin location</span>
+          <input type="text" name="bin_location" maxlength="30" class="input" value="{{ active_part.bin_location }}" required>
+        </label>
+        <label class="field">
+          <span class="field-label">Stock-take remarks (&ge;5 chars)</span>
+          <input type="text" name="stocktake_remarks" class="input" placeholder="Monthly audit count verified against bin tag" required>
+        </label>
+      </div>
+      <div style="display:flex;justify-content:flex-end;">
+        <button type="submit" class="btn btn--card">Save stock-take &amp; ROP</button>
+      </div>
+    </form>
+    {% if active_part.health_status != 'Discontinued' %}
+    {% set can_discontinue = active_part.stock_qty == 0 %}
+    <form method="POST" action="{{ url_for('m2.discontinue_part', part_id=active_part.part_id) }}" class="form-stack" style="border-top:1px solid var(--color-rule);padding-top:var(--space-sm);">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <label class="field">
+        <span class="field-label">
+          {% if can_discontinue %}
+          Discontinue zero-stock SKU (remarks &ge;5 chars)
+          {% else %}
+          Reduce stock to 0 via stock-take to discontinue (current: {{ active_part.stock_qty }})
+          {% endif %}
+        </span>
+        <input type="text" name="remarks" class="input" minlength="5" required placeholder="End-of-life OEM SKU discontinued" {% if not can_discontinue %}disabled{% endif %}>
+      </label>
+      <div style="display:flex;justify-content:flex-end;">
+        <button type="submit" class="btn btn--danger" {% if not can_discontinue %}disabled{% endif %}>Discontinue SKU</button>
+      </div>
+    </form>
+    {% endif %}
+    {% endif %}
+  </section>
+</div>
+{% endblock %}

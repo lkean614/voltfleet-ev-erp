@@ -1,0 +1,316 @@
+{% extends "layout/base.html" %}
+{% block title %}{% if mode == 'edit' %}Edit service package &amp; BOM{% else %}New service package &amp; BOM{% endif %}, VoltFleet{% endblock %}
+{% block page_title %}{% if mode == 'edit' %}Edit service package &amp; BOM{% else %}New service package &amp; BOM{% endif %}{% endblock %}
+{% block page_subtitle %}Safety certification rules &amp; pricing configuration{% endblock %}
+
+{% block topbar_actions %}
+<a href="{{ url_for('m3.packages') }}" class="btn btn--card">
+  <span>Back to catalog</span>
+</a>
+{% endblock %}
+
+{% block content %}
+{% set is_locked = mode == 'edit' and pkg and pkg.active_workorders %}
+{% if is_locked %}
+<div class="flash-banner flash-banner--error" style="margin-bottom:var(--space-md);">
+  Locked: {{ pkg.servicepkg_id }} has active Work Order(s) ({% for w in pkg.active_workorders %}{{ w.workorder_id }}{% if not loop.last %}, {% endif %}{% endfor %}) and cannot be edited or deactivated until those work orders are Ready or Cancelled.
+</div>
+{% endif %}
+<form method="POST" action="{% if mode == 'edit' %}{{ url_for('m3.edit_package', servicepkg_id=pkg.servicepkg_id) }}{% else %}{{ url_for('m3.create_package') }}{% endif %}">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <div class="grid-5-7">
+    <section class="sheet form-stack">
+      <div class="band-head" style="margin-bottom:0;">
+        <div>
+          <h2 class="band-title">Define service package specifications</h2>
+          <div class="band-meta">Pricing &amp; high-voltage certification rules</div>
+        </div>
+        {% if mode == 'edit' and pkg %}
+        <span class="tag-code">{{ pkg.servicepkg_id }}</span>
+        {% else %}
+        <span class="tag-code">NEW PKG</span>
+        {% endif %}
+      </div>
+
+      <div class="field">
+        <label class="field-label" for="package_name">Package name</label>
+        <input id="package_name" name="package_name" type="text" required class="input"
+               value="{{ pkg.package_name if pkg else '' }}" placeholder="e.g. HV Inverter Coolant & Seal Flush">
+      </div>
+
+      <div class="form-grid-2">
+        <div class="field">
+          <label class="field-label" for="category">Service category</label>
+          <select id="category" name="category" class="input" required>
+            {% for cat in categories %}
+            <option value="{{ cat }}" {% if pkg and pkg.category == cat %}selected{% endif %}>{{ cat }}</option>
+            {% endfor %}
+          </select>
+        </div>
+        <div class="field">
+          <label class="field-label" for="package_status">Package status</label>
+          {% if mode == 'edit' %}
+          <select id="package_status" name="package_status" class="input">
+            {% for st in package_statuses %}
+            <option value="{{ st }}" {% if pkg and pkg.package_status == st %}selected{% endif %}>{{ st }}</option>
+            {% endfor %}
+          </select>
+          {% else %}
+          <input id="package_status" type="text" class="input input--readonly" value="Active" readonly>
+          {% endif %}
+        </div>
+      </div>
+
+      <div class="form-grid-2">
+        <div class="field">
+          <label class="field-label" for="hazard_class">Hazard classification</label>
+          <select id="hazard_class" name="hazard_class" class="input" required>
+            {% for hc in hazard_classes %}
+            <option value="{{ hc }}" {% if pkg and pkg.hazard_class == hc %}selected{% endif %}>{{ hc.replace('_', ' ') }}</option>
+            {% endfor %}
+          </select>
+        </div>
+        <div class="field">
+          <label class="field-label" for="required_cert_level">Required certification level</label>
+          <select id="required_cert_level" name="required_cert_level" class="input" required>
+            {% for lvl in cert_levels %}
+            <option value="{{ lvl }}" {% if pkg and pkg.required_cert_level|string == lvl|string %}selected{% endif %}>Level {{ lvl }}</option>
+            {% endfor %}
+          </select>
+        </div>
+      </div>
+
+      <div class="form-grid-3">
+        <div class="field">
+          <label class="field-label" for="estimated_labor_hours">Est. labor hours</label>
+          <input id="estimated_labor_hours" name="estimated_labor_hours" type="number" step="0.25" min="0.5" required class="input fig"
+                 value="{{ pkg.estimated_labor_hours if pkg else '1.50' }}">
+        </div>
+        <div class="field">
+          <label class="field-label" for="labor_rate_per_hour">Rate per hour (RM)</label>
+          <input id="labor_rate_per_hour" name="labor_rate_per_hour" type="number" step="0.01" min="1" required class="input fig"
+                 value="{{ pkg.labor_rate_per_hour if pkg else '120.00' }}">
+        </div>
+        <div class="field">
+          <label class="field-label" for="base_price_preview">Base price (RM)</label>
+          <input id="base_price_preview" type="text" readonly class="input input--readonly fig" style="font-weight:500;"
+                 value="{% if pkg and pkg.base_price is defined %}{{ '{:,.2f}'.format(pkg.base_price) }}{% else %}180.00{% endif %}">
+        </div>
+      </div>
+
+      <div class="field">
+        <label class="field-label" for="package_description">Package description</label>
+        <textarea id="package_description" name="package_description" rows="3" required class="input"
+                  placeholder="Scope of work, HV isolation steps &amp; test protocol">{{ pkg.package_description if pkg else '' }}</textarea>
+      </div>
+    </section>
+
+    <section class="sheet">
+      <div class="band-head">
+        <div>
+          <h2 class="band-title">Attached bill of materials</h2>
+          <div class="band-meta">Required spare parts per service package</div>
+        </div>
+        <button type="button" id="add-bom-row" class="btn btn--card btn--sm" {% if is_locked %}disabled{% endif %}>
+          <span class="icon-box"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg></span>
+          <span>Add part row</span>
+        </button>
+      </div>
+
+      <div class="table-wrap">
+      <table class="data-tbl">
+        <thead>
+          <tr>
+            <th>Spare part</th>
+            <th class="right">Required qty</th>
+            <th>Requirement</th>
+            <th class="right">Subtotal</th>
+            <th class="right">Remove</th>
+          </tr>
+        </thead>
+        <tbody id="bom-tbody">
+          {% if bom_items %}
+            {% for item in bom_items %}
+            <tr class="bom-row">
+              <td>
+                <select name="bom_part_id" class="input input--sm bom-part-select" aria-label="Spare part" {% if is_locked %}disabled{% endif %}>
+                  <option value="">-- Select part --</option>
+                  {% set sp_ids = spare_parts | map(attribute='part_id') | list %}
+                  {% if item.part_id and item.part_id not in sp_ids %}
+                  <option value="{{ item.part_id }}" data-cost="{{ item.unit_cost|default('0.00') }}" selected>
+                    {% if item.part_name is defined and item.unit_cost is defined %}{{ item.part_id }} &middot; {{ item.part_name }} (RM {{ "{:,.2f}".format(item.unit_cost) }}, {{ item.health_status or 'Unavailable' }}){% else %}{{ item.part_id }} (Unavailable){% endif %}
+                  </option>
+                  {% endif %}
+                  {% for sp in spare_parts %}
+                  <option value="{{ sp.part_id }}" data-cost="{{ sp.unit_cost }}" {% if item.part_id == sp.part_id %}selected{% endif %}>
+                    {{ sp.part_id }} &middot; {{ sp.part_name }} (RM {{ "{:,.2f}".format(sp.unit_cost) }})
+                  </option>
+                  {% endfor %}
+                </select>
+              </td>
+              <td class="right">
+                <input name="bom_required_qty" type="number" min="1" value="{{ item.required_qty }}" class="input input--sm fig bom-qty-input" style="width:72px;" aria-label="Required quantity" {% if is_locked %}disabled{% endif %}>
+              </td>
+              <td>
+                <select name="bom_is_mandatory" class="input input--sm" aria-label="Mandatory flag" {% if is_locked %}disabled{% endif %}>
+                  <option value="1" {% if item.is_mandatory %}selected{% endif %}>Mandatory</option>
+                  <option value="0" {% if not item.is_mandatory %}selected{% endif %}>Optional</option>
+                </select>
+              </td>
+              <td class="right fig nowrap bom-line-cost">RM 0.00</td>
+              <td class="right">
+                <button type="button" class="btn btn--quiet btn--sm remove-bom-row" {% if is_locked %}disabled{% endif %}>Remove</button>
+              </td>
+            </tr>
+            {% endfor %}
+          {% endif %}
+          {% if not is_locked %}
+            <tr class="bom-row">
+              <td>
+                <select name="bom_part_id" class="input input--sm bom-part-select" aria-label="Spare part">
+                  <option value="">-- Select part --</option>
+                  {% for sp in spare_parts %}
+                  <option value="{{ sp.part_id }}" data-cost="{{ sp.unit_cost }}">
+                    {{ sp.part_id }} &middot; {{ sp.part_name }} (RM {{ "{:,.2f}".format(sp.unit_cost) }})
+                  </option>
+                  {% endfor %}
+                </select>
+              </td>
+              <td class="right">
+                <input name="bom_required_qty" type="number" min="1" value="1" class="input input--sm fig bom-qty-input" style="width:72px;" aria-label="Required quantity">
+              </td>
+              <td>
+                <select name="bom_is_mandatory" class="input input--sm" aria-label="Mandatory flag">
+                  <option value="1" selected>Mandatory</option>
+                  <option value="0">Optional</option>
+                </select>
+              </td>
+              <td class="right fig nowrap bom-line-cost">RM 0.00</td>
+              <td class="right">
+                <button type="button" class="btn btn--quiet btn--sm remove-bom-row">Remove</button>
+              </td>
+            </tr>
+          {% endif %}
+        </tbody>
+      </table>
+      </div>
+
+      <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:var(--space-md);margin-top:var(--space-lg);padding-top:var(--space-md);border-top:var(--rule-hair) solid var(--color-rule);">
+        <div style="display:flex;gap:var(--space-lg);flex-wrap:wrap;">
+          <div>
+            <div class="cell-sub">Baseline labor price</div>
+            <div id="labor-total-display" class="fig" style="font-size:var(--text-lg);font-weight:600;">
+              RM {% if pkg and pkg.base_price is defined %}{{ "{:,.2f}".format(pkg.base_price) }}{% else %}180.00{% endif %}
+            </div>
+          </div>
+          <div>
+            <div class="cell-sub">Est. BOM parts cost</div>
+            <div id="bom-cost-display" class="fig" style="font-size:var(--text-lg);font-weight:600;">RM 0.00</div>
+          </div>
+          <div>
+            <div class="cell-sub">Total est. package cost</div>
+            <div id="package-total-display" class="fig" style="font-size:var(--text-lg);font-weight:600;">RM 180.00</div>
+          </div>
+        </div>
+        <div style="display:flex;gap:var(--space-xs);">
+          <a href="{{ url_for('m3.packages') }}" class="btn btn--card">Discard edits</a>
+          <button type="submit" class="btn btn--ink" {% if is_locked %}disabled{% endif %}>
+            <span class="icon-box"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg></span>
+            <span>{% if is_locked %}Locked (Active WO){% else %}Save package &amp; BOM{% endif %}</span>
+          </button>
+        </div>
+      </div>
+    </section>
+  </div>
+</form>
+
+<template id="bom-row-template">
+  <tr class="bom-row">
+    <td>
+      <select name="bom_part_id" class="input input--sm bom-part-select" aria-label="Spare part">
+        <option value="">-- Select part --</option>
+        {% for sp in spare_parts %}
+        <option value="{{ sp.part_id }}" data-cost="{{ sp.unit_cost }}">
+          {{ sp.part_id }} &middot; {{ sp.part_name }} (RM {{ "{:,.2f}".format(sp.unit_cost) }})
+        </option>
+        {% endfor %}
+      </select>
+    </td>
+    <td class="right">
+      <input name="bom_required_qty" type="number" min="1" value="1" class="input input--sm fig bom-qty-input" style="width:72px;" aria-label="Required quantity">
+    </td>
+    <td>
+      <select name="bom_is_mandatory" class="input input--sm" aria-label="Mandatory flag">
+        <option value="1" selected>Mandatory</option>
+        <option value="0">Optional</option>
+      </select>
+    </td>
+    <td class="right fig nowrap bom-line-cost">RM 0.00</td>
+    <td class="right">
+      <button type="button" class="btn btn--quiet btn--sm remove-bom-row">Remove</button>
+    </td>
+  </tr>
+</template>
+
+<script>
+(function () {
+  const hrsEl = document.getElementById('estimated_labor_hours');
+  const rateEl = document.getElementById('labor_rate_per_hour');
+  const previewEl = document.getElementById('base_price_preview');
+  const totalDisplayEl = document.getElementById('labor-total-display');
+  const bomCostDisplayEl = document.getElementById('bom-cost-display');
+  const pkgTotalDisplayEl = document.getElementById('package-total-display');
+  const tbody = document.getElementById('bom-tbody');
+  const tpl = document.getElementById('bom-row-template');
+
+  function fmtNum(n) {
+    return n.toLocaleString('en-MY', {minimumFractionDigits: 2, maximumFractionDigits: 2});
+  }
+
+  function updateCosts() {
+    const h = parseFloat(hrsEl.value) || 0;
+    const r = parseFloat(rateEl.value) || 0;
+    const laborVal = h * r;
+    previewEl.value = fmtNum(laborVal);
+    totalDisplayEl.textContent = 'RM ' + fmtNum(laborVal);
+
+    let bomTotal = 0;
+    tbody.querySelectorAll('tr.bom-row').forEach(function (row) {
+      const sel = row.querySelector('.bom-part-select');
+      const qtyInput = row.querySelector('.bom-qty-input');
+      const lineCostEl = row.querySelector('.bom-line-cost');
+      if (!sel || !qtyInput || !lineCostEl) return;
+      const opt = sel.options[sel.selectedIndex];
+      const unitCost = opt && opt.dataset.cost ? parseFloat(opt.dataset.cost) : 0;
+      const qty = sel.value ? (parseInt(qtyInput.value, 10) || 1) : 0;
+      const lineCost = unitCost * qty;
+      lineCostEl.textContent = 'RM ' + fmtNum(lineCost);
+      bomTotal += lineCost;
+    });
+
+    bomCostDisplayEl.textContent = 'RM ' + fmtNum(bomTotal);
+    pkgTotalDisplayEl.textContent = 'RM ' + fmtNum(laborVal + bomTotal);
+  }
+
+  hrsEl.addEventListener('input', updateCosts);
+  rateEl.addEventListener('input', updateCosts);
+  tbody.addEventListener('change', updateCosts);
+  tbody.addEventListener('input', updateCosts);
+
+  document.getElementById('add-bom-row').addEventListener('click', function () {
+    tbody.appendChild(tpl.content.cloneNode(true));
+    updateCosts();
+  });
+
+  tbody.addEventListener('click', function (e) {
+    if (e.target.classList.contains('remove-bom-row')) {
+      const row = e.target.closest('tr');
+      if (row) row.remove();
+      updateCosts();
+    }
+  });
+
+  updateCosts();
+})();
+</script>
+{% endblock %}

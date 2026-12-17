@@ -1,0 +1,231 @@
+{% extends "layout/base.html" %}
+{% block title %}Customers &amp; EV directory, VoltFleet{% endblock %}
+{% block page_title %}Customers &amp; EV directory{% endblock %}
+{% block page_subtitle %}Fleet profiles, 17-char VINs &amp; 15,000 km intervals{% endblock %}
+
+{% block topbar_actions %}
+<form method="GET" action="{{ url_for('m5.fleet') }}" style="display:flex;gap:var(--space-xs);align-items:center;">
+  <input type="hidden" name="tab" value="{{ filters.tab }}">
+  <input type="hidden" name="customer_type" value="{{ filters.customer_type }}">
+  <input type="hidden" name="interval_status" value="{{ filters.interval_status }}">
+  <input type="text" name="q" value="{{ filters.q }}" placeholder="Search plate, VIN, owner..." class="input input--sm" style="width:220px;">
+  <button type="submit" class="btn btn--card btn--sm">Search</button>
+</form>
+{% if can_write %}
+<a href="{{ url_for('m5.register_page') }}" class="btn btn--ink">
+  <span class="icon-box"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg></span>
+  <span>Register EV vehicle</span>
+</a>
+{% endif %}
+{% endblock %}
+
+{% block content %}
+<form method="GET" action="{{ url_for('m5.fleet') }}" class="filter-bar">
+  <div class="filter-controls">
+    <div class="groove-tabs" role="tablist" aria-label="Fleet view">
+      <a href="{{ url_for('m5.fleet', tab='vehicles', q=filters.q, customer_type=filters.customer_type, interval_status=filters.interval_status) }}" class="tab-btn {% if filters.tab != 'customers' %}is-active{% endif %}">EV fleet directory ({{ vehicles|length }})</a>
+      <a href="{{ url_for('m5.fleet', tab='customers', q=filters.q, customer_type=filters.customer_type) }}" class="tab-btn {% if filters.tab == 'customers' %}is-active{% endif %}">Customer accounts ({{ customers|length }})</a>
+    </div>
+    <input type="hidden" name="tab" value="{{ filters.tab }}">
+    <input type="hidden" name="q" value="{{ filters.q }}">
+    <select name="customer_type" class="input input--sm" style="width:170px;" aria-label="Customer type">
+      {% for ct in ['All', 'Individual', 'Corporate_Fleet'] %}
+      <option value="{{ ct }}" {% if filters.customer_type == ct %}selected{% endif %}>Type: {{ ct.replace('_', ' ') }}</option>
+      {% endfor %}
+    </select>
+    {% if filters.tab != 'customers' %}
+    <select name="interval_status" class="input input--sm" style="width:185px;" aria-label="Service interval">
+      {% for st in ['All', 'OVERDUE', 'DUE_SOON', 'OK', 'UPCOMING'] %}
+      <option value="{{ st }}" {% if filters.interval_status == st %}selected{% endif %}>Interval: {{ st.replace('_', ' ') }}</option>
+      {% endfor %}
+    </select>
+    {% endif %}
+    <button type="submit" class="btn btn--card btn--sm">Filter</button>
+    <a href="{{ url_for('m5.fleet', tab=filters.tab) }}" class="btn btn--quiet btn--sm">Reset</a>
+  </div>
+  <div class="band-meta">{{ vehicles|length }} registered EVs, {{ customers|length }} customers</div>
+</form>
+
+{% if filters.tab != 'customers' %}
+<section>
+  <div class="band-head">
+    <h2 class="band-title">Registered customer EV fleet directory</h2>
+    <span class="band-meta">Mileage intervals, mounted battery serials, and lifecycle locks</span>
+  </div>
+  <div class="table-wrap">
+  <table class="data-tbl">
+    <thead>
+      <tr>
+        <th>Vehicle &amp; plate</th>
+        <th>Owner account</th>
+        <th>17-char VIN</th>
+        <th class="right">Odometer</th>
+        <th class="right">Next service</th>
+        <th>Mounted battery</th>
+        <th>Interval / Status</th>
+        <th class="right">Action</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for v in vehicles %}
+      <tr>
+        <td>
+          <strong>{{ v.vehicle_make }} {{ v.vehicle_model }}</strong>
+          <span class="tag-code">{{ v.plate_no }}</span>
+          <div class="band-meta">{{ v.vehicle_id }}</div>
+        </td>
+        <td>
+          <div>{{ v.owner_name }}</div>
+          <div class="band-meta">{{ v.customer_type.replace('_', ' ') }}</div>
+        </td>
+        <td><code>{{ v.vin }}</code></td>
+        <td class="right fig nowrap">{{ "{:,}".format(v.current_mileage_km) }} km</td>
+        <td class="right fig nowrap">
+          <div>{{ "{:,}".format(v.next_service_mileage_km) }} km</div>
+          <div class="band-meta">{{ v.next_service_date }}</div>
+        </td>
+        <td class="nowrap">
+          {% if v.battery_serial_no %}
+            <code>{{ v.battery_serial_no }}</code>
+          {% else %}
+            <span class="band-meta">Unassigned</span>
+          {% endif %}
+        </td>
+        <td>
+          {% if v.interval_status == 'OVERDUE' %}
+            <span class="badge badge--err">OVERDUE</span>
+          {% elif v.interval_status == 'DUE_SOON' %}
+            <span class="badge badge--warn">DUE_SOON</span>
+          {% elif v.interval_status == 'N/A' %}
+            <span class="band-meta">N/A</span>
+          {% else %}
+            <span class="badge badge--ok">OK</span>
+          {% endif %}
+          {% if v.vehicle_status == 'In_Workshop' %}
+            <span class="badge badge--warn">In workshop</span>
+          {% elif v.vehicle_status in ('Sold', 'Decommissioned') %}
+            <span class="badge">{{ v.vehicle_status }}</span>
+          {% endif %}
+        </td>
+        <td class="right">
+          <div class="action-group">
+          {% if can_write %}
+            {% if v.vehicle_status not in ('Sold', 'Decommissioned') %}
+            <a href="{{ url_for('m5.vehicle_update_page', vehicle_id=v.vehicle_id) }}" class="btn btn--quiet btn--sm">Edit mileage</a>
+            <form method="POST" action="{{ url_for('m5.vehicle_status_submit', vehicle_id=v.vehicle_id) }}" style="display:inline;">
+              <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+              <input type="hidden" name="target_status" value="Sold">
+              <button type="submit" class="btn btn--quiet btn--sm">Mark sold</button>
+            </form>
+            <form method="POST" action="{{ url_for('m5.vehicle_status_submit', vehicle_id=v.vehicle_id) }}" style="display:inline;">
+              <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+              <input type="hidden" name="target_status" value="Decommissioned">
+              <button type="submit" class="btn btn--danger btn--sm">Decommission</button>
+            </form>
+            {% else %}
+            <span class="band-meta">Locked</span>
+            {% endif %}
+          {% else %}
+            <span class="band-meta">Read-only</span>
+          {% endif %}
+          </div>
+        </td>
+      </tr>
+      {% else %}
+      <tr>
+        <td colspan="8" class="band-meta">No EV vehicle records found.</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  </div>
+</section>
+{% else %}
+<section>
+  <div class="band-head">
+    <h2 class="band-title">Customer accounts directory</h2>
+    <span class="band-meta">Retail EV owners &amp; corporate fleet operators</span>
+  </div>
+  <div class="table-wrap">
+  <table class="data-tbl">
+    <thead>
+      <tr>
+        <th>Customer</th>
+        <th>Type</th>
+        <th>Contact</th>
+        <th>Address</th>
+        <th class="right">Vehicles</th>
+        <th>Status</th>
+        <th class="right">Action</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for c in customers %}
+      <tr>
+        <td>
+          <strong>{{ c.owner_name }}</strong>
+          <div class="band-meta"><span class="tag-code">{{ c.customer_id }}</span></div>
+        </td>
+        <td>{{ c.customer_type.replace('_', ' ') }}</td>
+        <td>
+          <div class="fig">{{ c.phone }}</div>
+          <div class="band-meta">{{ c.email }}</div>
+        </td>
+        <td>{{ c.address }}</td>
+        <td class="right fig">{{ c.vehicle_count }}</td>
+        <td>
+          {% if c.account_status == 'Active' %}
+            <span class="badge badge--ok">Active</span>
+          {% else %}
+            <span class="badge">{{ c.account_status }}</span>
+          {% endif %}
+        </td>
+        <td class="right">
+          <div class="action-group">
+          {% if can_write %}
+            <details style="display:inline-block;text-align:left;vertical-align:middle;">
+              <summary class="btn btn--quiet btn--sm" style="list-style:none;cursor:pointer;">Edit contact</summary>
+              <form method="POST" action="{{ url_for('m5.customer_update_submit', customer_id=c.customer_id) }}" class="well form-stack" style="margin-top:var(--space-xs);min-width:260px;">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                <div class="field">
+                  <label class="field-label" for="owner_{{ c.customer_id }}">Owner / fleet name</label>
+                  <input id="owner_{{ c.customer_id }}" type="text" name="owner_name" value="{{ c.owner_name }}" class="input input--sm" required>
+                </div>
+                <div class="field">
+                  <label class="field-label" for="phone_{{ c.customer_id }}">Contact phone</label>
+                  <input id="phone_{{ c.customer_id }}" type="text" name="phone" value="{{ c.phone }}" class="input input--sm fig" required>
+                </div>
+                <div class="field">
+                  <label class="field-label" for="email_{{ c.customer_id }}">Billing email</label>
+                  <input id="email_{{ c.customer_id }}" type="email" name="email" value="{{ c.email }}" class="input input--sm fig" required>
+                </div>
+                <div class="field">
+                  <label class="field-label" for="addr_{{ c.customer_id }}">Address</label>
+                  <input id="addr_{{ c.customer_id }}" type="text" name="address" value="{{ c.address }}" class="input input--sm" required>
+                </div>
+                <button type="submit" class="btn btn--ink btn--sm">Save contact</button>
+              </form>
+            </details>
+            {% if c.account_status == 'Active' %}
+            <form method="POST" action="{{ url_for('m5.customer_deactivate_submit', customer_id=c.customer_id) }}" style="display:inline;">
+              <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+              <button type="submit" class="btn btn--quiet btn--sm">Deactivate</button>
+            </form>
+            {% endif %}
+          {% else %}
+            <span class="band-meta">Read-only</span>
+          {% endif %}
+          </div>
+        </td>
+      </tr>
+      {% else %}
+      <tr>
+        <td colspan="7" class="band-meta">No customer accounts found.</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  </div>
+</section>
+{% endif %}
+{% endblock %}

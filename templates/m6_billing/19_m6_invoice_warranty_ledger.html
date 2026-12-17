@@ -1,0 +1,147 @@
+{% extends "layout/base.html" %}
+{% block title %}Invoices &amp; OEM Warranty Ledger — VoltFleet ERP{% endblock %}
+{% block page_title %}Invoices &amp; OEM claims{% endblock %}
+{% block page_subtitle %}Parts-plus-labor billing, warranty subsidies &amp; receivables{% endblock %}
+
+{% block topbar_actions %}
+<a href="{{ url_for('m6.warranty') }}" class="btn btn--card">
+  <span>Warranty calculator</span>
+</a>
+<a href="{{ url_for('m6.new_invoice_page') }}" class="btn btn--ink">
+  <span>Generate invoice</span>
+</a>
+{% endblock %}
+
+{% block content %}
+<section class="stat-strip stat-strip--3" aria-label="Billing summary">
+  <div class="stat-cell">
+    <div class="stat-label">Collected client revenue</div>
+    <div class="stat-value fig">RM {{ "{:,.2f}".format(summary.settled_revenue) }}</div>
+    <div class="stat-delta text-ok">Cumulative non-voided payments</div>
+  </div>
+  <div class="stat-cell">
+    <div class="stat-label">Outstanding receivables</div>
+    <div class="stat-value fig">RM {{ "{:,.2f}".format(summary.outstanding_receivables) }}</div>
+    <div class="stat-delta text-warn">{{ summary.unpaid_count }} unpaid / partially paid</div>
+  </div>
+  <div class="stat-cell">
+    <div class="stat-label">Pending OEM subsidies</div>
+    <div class="stat-value fig text-paid">RM {{ "{:,.2f}".format(summary.pending_oem_subsidies) }}</div>
+    <div class="stat-delta">{{ summary.pending_oem_count }} pending · RM {{ "{:,.2f}".format(summary.approved_oem_subsidies) }} approved</div>
+  </div>
+</section>
+
+<form method="GET" action="{{ url_for('m6.billing') }}" class="filter-bar">
+  <div class="filter-controls">
+    <input type="text" name="q" value="{{ filters.q }}" placeholder="Search INV / WO / plate / owner" class="input input--sm" style="width:210px;">
+    <select name="payment_status" class="input input--sm" style="width:170px;" aria-label="Payment status">
+      <option value="All">Payment: All</option>
+      {% for ps in payment_statuses %}
+      <option value="{{ ps }}" {% if filters.payment_status == ps %}selected{% endif %}>{{ ps.replace('_', ' ') }}</option>
+      {% endfor %}
+    </select>
+    <select name="warranty_claim_status" class="input input--sm" style="width:185px;" aria-label="OEM claim status">
+      <option value="All">OEM claim: All</option>
+      {% for cs in claim_statuses %}
+      <option value="{{ cs }}" {% if filters.warranty_claim_status == cs %}selected{% endif %}>{{ cs.replace('_', ' ') }}</option>
+      {% endfor %}
+    </select>
+    <select name="warranty_coverage_type" class="input input--sm" style="width:185px;" aria-label="Coverage type">
+      <option value="All">Coverage: All</option>
+      {% for ct in coverage_types %}
+      <option value="{{ ct }}" {% if filters.warranty_coverage_type == ct %}selected{% endif %}>{{ ct.replace('_', ' ') }}</option>
+      {% endfor %}
+    </select>
+    <input type="date" name="date_from" value="{{ filters.date_from }}" class="input input--sm fig" aria-label="Date from">
+    <input type="date" name="date_to" value="{{ filters.date_to }}" class="input input--sm fig" aria-label="Date to">
+    <button type="submit" class="btn btn--card btn--sm">Filter</button>
+    <a href="{{ url_for('m6.billing') }}" class="btn btn--card btn--sm">Reset</a>
+  </div>
+  <div class="band-meta">{{ invoices|length }} invoice(s)</div>
+</form>
+
+<section>
+  <div class="band-head">
+    <h2 class="band-title">Service invoices &amp; OEM warranty claim ledger</h2>
+  </div>
+  {% if billable_workorders %}
+  <div class="well" style="margin-bottom:var(--space-sm);display:flex;flex-wrap:wrap;gap:var(--space-xs);align-items:center;justify-content:space-between;">
+    <span class="band-meta"><strong>Ready for billing ({{ billable_workorders|length }}):</strong>
+      {% for wo in billable_workorders %}{{ wo.workorder_id }} ({{ wo.plate_no }}){% if not loop.last %}, {% endif %}{% endfor %}
+    </span>
+    <div style="display:flex;gap:var(--space-xs);flex-wrap:wrap;">
+      {% for wo in billable_workorders %}
+      <a href="{{ url_for('m6.new_invoice_page', workorder_id=wo.workorder_id) }}" class="btn btn--card btn--sm">Bill {{ wo.workorder_id }}</a>
+      {% endfor %}
+    </div>
+  </div>
+  {% endif %}
+  <div class="table-wrap">
+  <table class="data-tbl">
+    <thead>
+      <tr>
+        <th>Invoice ID</th>
+        <th>Work order &amp; vehicle</th>
+        <th>Warranty coverage</th>
+        <th>OEM claim status</th>
+        <th class="right">Grand total</th>
+        <th class="right">Paid</th>
+        <th>Payment status</th>
+        <th class="right">Action</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for inv in invoices %}
+      <tr>
+        <td class="fig nowrap" style="font-weight:500;">
+          <a href="{{ url_for('m6.invoice_detail', invoice_id=inv.invoice_id) }}">{{ inv.invoice_id }}</a>
+        </td>
+        <td>{{ inv.workorder_id }}, {{ inv.vehicle_make }} {{ inv.vehicle_model }} ({{ inv.plate_no }})</td>
+        <td>
+          {{ inv.warranty_coverage_type.replace('_', ' ') }}
+          {% if inv.warranty_coverage_type in ('Prorated_CoPay', 'Out_Of_Warranty') %}
+          <span class="tag-code">{{ inv.prorated_copay_pct }}%</span>
+          {% endif %}
+        </td>
+        <td>
+          {% if inv.warranty_claim_status == 'Warranty_Approved' %}
+          <span class="badge badge--ok">Warranty Approved</span>
+          {% elif inv.warranty_claim_status == 'Pending_OEM' %}
+          <span class="badge badge--paid">Pending OEM</span>
+          {% elif inv.warranty_claim_status == 'Warranty_Rejected' %}
+          <span class="badge badge--err">Warranty Rejected</span>
+          {% else %}
+          <span class="badge">No Claim</span>
+          {% endif %}
+        </td>
+        <td class="right fig nowrap">RM {{ "{:,.2f}".format(inv.grand_total) }}</td>
+        <td class="right fig nowrap">RM {{ "{:,.2f}".format(inv.amount_paid) }}</td>
+        <td>
+          {% if inv.payment_status == 'Settled' %}
+          <span class="badge badge--ok">Settled</span>
+          {% elif inv.payment_status == 'Partially_Paid' %}
+          <span class="badge badge--paid">Partially Paid</span>
+          {% elif inv.payment_status == 'Unpaid' %}
+          <span class="badge badge--warn">Unpaid</span>
+          {% elif inv.payment_status == 'Voided' %}
+          <span class="badge badge--err">Voided</span>
+          {% else %}
+          <span class="badge">Draft</span>
+          {% endif %}
+        </td>
+        <td class="right">
+          <a href="{{ url_for('m6.invoice_detail', invoice_id=inv.invoice_id) }}" class="btn btn--card btn--sm">
+            {% if inv.payment_status == 'Settled' %}View receipt{% elif inv.payment_status == 'Voided' %}View voided{% else %}Settle / edit{% endif %}
+          </a>
+        </td>
+      </tr>
+      {% else %}
+      <tr>
+        <td colspan="8" class="text-ink-2">No invoices match the selected filters.</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  </div>
+</section>
+{% endblock %}

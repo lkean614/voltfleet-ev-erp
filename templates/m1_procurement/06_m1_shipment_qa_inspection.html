@@ -1,0 +1,124 @@
+{% extends "layout/base.html" %}
+{% block title %}Shipment arrival &amp; QA inspection, VoltFleet{% endblock %}
+{% block page_title %}Shipment arrival &amp; QA inspection{% endblock %}
+{% block page_subtitle %}Receiving dock verification &amp; stock intake{% endblock %}
+
+{% block topbar_actions %}
+<a href="{{ url_for('m1.procurement') }}" class="btn btn--card">Back to PO list</a>
+{% endblock %}
+
+{% block content %}
+{% if submitted_pos %}
+<div class="filter-bar">
+  <div class="filter-controls">
+    <span class="field-label" style="margin:0;">Awaiting QA:</span>
+    {% for sp in submitted_pos %}
+    <a href="{{ url_for('m1.qa', po_id=sp.po_id) }}" class="tab-btn {% if selected_po and selected_po.po_id == sp.po_id %}is-active{% endif %}">{{ sp.po_id }} ({{ sp.vendor_id }})</a>
+    {% endfor %}
+  </div>
+  <div class="band-meta">{{ submitted_pos|length }} submitted PO(s) awaiting dock sign-off</div>
+</div>
+{% endif %}
+
+{% if selected_po %}
+<section class="sheet" style="display:flex;justify-content:space-between;align-items:center;">
+  <div>
+    <div style="display:flex;align-items:center;gap:var(--space-sm);">
+      <span class="fig" style="font-size:var(--text-lg);font-weight:600;">{{ selected_po.po_id }}</span>
+      {% if selected_po.po_status == 'Submitted' %}
+      <span class="badge badge--warn">Submitted, awaiting dock sign-off</span>
+      {% elif selected_po.po_status == 'Received' %}
+      <span class="badge badge--ok">Received</span>
+      {% else %}
+      <span class="badge badge--err">{{ selected_po.po_status }}</span>
+      {% endif %}
+    </div>
+    <div class="cell-sub" style="margin-top:var(--space-2xs);">Vendor: {{ selected_po.company_name }} ({{ selected_po.vendor_id }}), ordered {{ selected_po.order_date }}, expected {{ selected_po.expected_delivery_date }}</div>
+  </div>
+  <div class="right">
+    <div class="cell-sub">PO header amount</div>
+    <div class="fig" style="font-size:var(--text-xl);font-weight:600;">RM {{ "{:,.2f}".format(selected_po.total_amount) }}</div>
+  </div>
+</section>
+
+<form method="POST" action="{{ url_for('m1.receive_shipment', po_id=selected_po.po_id) }}">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <div class="grid-2-1">
+    <section>
+      <div class="band-head">
+        <h2 class="band-title">Line-item QA receiving inspection</h2>
+      </div>
+      <div class="table-wrap">
+      <table class="data-tbl">
+        <thead>
+          <tr>
+            <th>Part &amp; SKU</th>
+            <th class="right">Ordered</th>
+            <th class="right">Received qty</th>
+            <th>QA result</th>
+            <th>Inspection remarks</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for li in selected_po.line_items %}
+          <tr>
+            <td>
+              <input type="hidden" name="part_id" value="{{ li.part_id }}">
+              <div style="font-weight:500;">{{ li.part_name }}</div>
+              <div class="cell-sub"><code>{{ li.part_id }}</code>, <code>{{ li.part_sku }}</code> (Stock: {{ li.stock_qty }})</div>
+            </td>
+            <td class="right fig">{{ li.ordered_qty }}</td>
+            <td class="right">
+              <input type="number" name="received_qty" min="0" max="{{ li.ordered_qty }}" value="{{ li.ordered_qty if selected_po.po_status == 'Submitted' else li.received_qty }}" class="input input--sm fig right" style="width:80px;" required>
+            </td>
+            <td>
+              <select name="inspection_status" class="input input--sm" required>
+                <option value="Passed" {% if li.inspection_status == 'Passed' %}selected{% endif %}>Passed</option>
+                <option value="Partial_Reject" {% if li.inspection_status == 'Partial_Reject' %}selected{% endif %}>Partial_Reject</option>
+                <option value="Failed" {% if li.inspection_status == 'Failed' %}selected{% endif %}>Failed</option>
+              </select>
+            </td>
+            <td>
+              <input type="text" name="inspection_remarks" value="{{ li.inspection_remarks or '' }}" placeholder="Required if partial or failed" class="input input--sm">
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+      </div>
+    </section>
+
+    <section class="sheet form-stack">
+      <div class="band-head" style="margin-bottom:0;">
+        <h2 class="band-title">Dock receipt summary</h2>
+        <span class="fig cell-sub">{{ today }}</span>
+      </div>
+      <div class="field">
+        <label class="field-label" for="qa-received-date">Actual received date</label>
+        <input id="qa-received-date" type="date" name="received_date" value="{{ selected_po.received_date or today }}" class="input fig" required>
+      </div>
+      {% if selected_po.line_items %}
+      <div class="field">
+        <div class="field-label">Warehouse destination bin</div>
+        <div class="input input--readonly"><code>{{ selected_po.line_items[0].bin_location }}</code></div>
+      </div>
+      {% endif %}
+      {% if selected_po.po_status == 'Submitted' %}
+      <button type="submit" class="btn btn--ink full-w">
+        <span class="icon-box"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg></span>
+        <span>Confirm arrival &amp; increment stock</span>
+      </button>
+      {% else %}
+      <div class="badge" style="justify-content:center;padding:var(--space-xs);">PO status is {{ selected_po.po_status }} (read-only)</div>
+      {% endif %}
+    </section>
+  </div>
+</form>
+{% else %}
+<section class="sheet" style="text-align:center;padding:var(--space-lg);">
+  <h2 class="band-title">No Submitted POs awaiting QA inspection</h2>
+  <p class="cell-sub" style="margin-top:var(--space-xs);">All submitted purchase orders have been received or cancelled.</p>
+  <a href="{{ url_for('m1.procurement') }}" class="btn btn--card" style="margin-top:var(--space-sm);">Return to Purchase Order Directory</a>
+</section>
+{% endif %}
+{% endblock %}

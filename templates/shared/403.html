@@ -1,0 +1,27 @@
+{% extends "layout/base.html" %}
+{% block title %}403 Forbidden, VoltFleet{% endblock %}
+{% block page_title %}Access denied{% endblock %}
+{% block page_subtitle %}{% if is_csrf %}Cross-site request forgery protection{% else %}Role-based access control{% endif %}{% endblock %}
+
+{% block content %}
+<section class="sheet" style="max-width:640px;">
+  <div class="band-head">
+    <div>
+      <h2 class="band-title">403 Forbidden</h2>
+      <div class="band-meta">{% if is_csrf %}Security token missing or expired{% else %}Insufficient permissions for your staff role{% endif %}</div>
+    </div>
+    <span class="badge badge--err">{% if is_csrf %}ERR-CSRF{% else %}ERR-RBAC{% endif %}</span>
+  </div>
+  <p class="text-ink-2" style="margin-bottom:var(--space-md);">
+    {% if is_csrf %}
+    Your security token is missing or expired. Please reload the page and try again.
+    {% else %}
+    Your signed-in role (<strong>{{ staff.role if staff else 'Unknown' }}</strong>) is not authorized to access this endpoint.
+    {% if required_roles %}
+    Required role(s): <span class="fig">{{ required_roles|join(', ') }}</span>.
+    {% endif %}
+    {% endif %}
+  </p>
+  <a href="{{ url_for('admin.dashboard') }}" class="btn btn--ink">Return to dashboard</a>
+</section>
+{% endblock %}

@@ -1,0 +1,259 @@
+{% extends "layout/base.html" %}
+{% block title %}Purchase orders &amp; OEM vendors, VoltFleet{% endblock %}
+{% block page_title %}Purchase orders &amp; OEM vendors{% endblock %}
+{% block page_subtitle %}Procurement &amp; supplier management{% endblock %}
+
+{% block topbar_actions %}
+<form method="GET" action="{{ url_for('m1.procurement') }}" style="display:flex;gap:var(--space-xs);align-items:center;">
+  <input type="hidden" name="tab" value="{{ filters.tab }}">
+  <input type="hidden" name="status" value="{{ filters.status }}">
+  <input type="hidden" name="vendor_id" value="{{ filters.vendor_id }}">
+  {% if filters.date_from %}<input type="hidden" name="date_from" value="{{ filters.date_from }}">{% endif %}
+  {% if filters.date_to %}<input type="hidden" name="date_to" value="{{ filters.date_to }}">{% endif %}
+  <input type="hidden" name="vendor_status" value="{{ filters.vendor_status }}">
+  <input type="text" name="q" value="{{ filters.q }}" placeholder="Search PO, vendor, OEM code..." class="input input--sm" style="width:220px;">
+  <button type="submit" class="btn btn--card btn--sm">Search</button>
+</form>
+<button type="button" class="btn btn--card" onclick="document.getElementById('vendor-modal').style.display='flex'">
+  <span>+ Onboard vendor</span>
+</button>
+<a href="{{ url_for('m1.new_po_page') }}" class="btn btn--ink">
+  <span class="icon-box"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg></span>
+  <span>New purchase order</span>
+</a>
+{% endblock %}
+
+{% block content %}
+<form method="GET" action="{{ url_for('m1.procurement') }}" class="filter-bar">
+  <input type="hidden" name="tab" value="{{ filters.tab }}">
+  <input type="hidden" name="q" value="{{ filters.q }}">
+  <div class="filter-controls">
+    <div class="groove-tabs" role="tablist" aria-label="Procurement view">
+      <a href="{{ url_for('m1.procurement', tab='pos', status=filters.status, vendor_id=filters.vendor_id, date_from=filters.date_from, date_to=filters.date_to, q=filters.q) }}" class="tab-btn {% if filters.tab != 'vendors' %}is-active{% endif %}">Purchase orders ({{ pos|length }})</a>
+      <a href="{{ url_for('m1.procurement', tab='vendors', vendor_status=filters.vendor_status, q=filters.q) }}" class="tab-btn {% if filters.tab == 'vendors' %}is-active{% endif %}">OEM vendors ({{ vendors|length }})</a>
+    </div>
+    {% if filters.tab == 'vendors' %}
+    <select name="vendor_status" class="input input--sm" style="width:165px;" aria-label="Vendor status">
+      {% for vs in ['All', 'Approved', 'Blacklisted', 'Inactive'] %}
+      <option value="{{ vs }}" {% if filters.vendor_status == vs %}selected{% endif %}>Vendor: {{ vs }}</option>
+      {% endfor %}
+    </select>
+    {% else %}
+    <select name="status" class="input input--sm" style="width:140px;" aria-label="PO Status">
+      {% for st in ['All', 'Draft', 'Submitted', 'Received', 'Cancelled'] %}
+      <option value="{{ st }}" {% if filters.status == st %}selected{% endif %}>Status: {{ st }}</option>
+      {% endfor %}
+    </select>
+    <select name="vendor_id" class="input input--sm" style="width:180px;" aria-label="Vendor">
+      <option value="All">Vendor: All</option>
+      {% for v in all_vendors %}
+      <option value="{{ v.vendor_id }}" {% if filters.vendor_id == v.vendor_id %}selected{% endif %}>{{ v.vendor_id }} {{ v.company_name[:18] }}</option>
+      {% endfor %}
+    </select>
+    <input type="date" name="date_from" value="{{ filters.date_from }}" class="input input--sm fig" style="width:140px;" aria-label="Date from">
+    <input type="date" name="date_to" value="{{ filters.date_to }}" class="input input--sm fig" style="width:140px;" aria-label="Date to">
+    {% endif %}
+    <button type="submit" class="btn btn--card btn--sm">Filter</button>
+    <a href="{{ url_for('m1.procurement', tab=filters.tab) }}" class="btn btn--quiet btn--sm">Reset</a>
+  </div>
+  <div class="band-meta">{{ pos|length }} purchase orders, {{ vendors|length }} vendors</div>
+</form>
+
+{% if filters.tab != 'vendors' %}
+<section>
+  <div class="band-head">
+    <h2 class="band-title">Purchase order ledger</h2>
+  </div>
+  <div class="table-wrap">
+  <table class="data-tbl">
+    <thead>
+      <tr>
+        <th>PO number</th>
+        <th>OEM vendor</th>
+        <th>Order date</th>
+        <th>Expected delivery</th>
+        <th class="right">Total amount</th>
+        <th>Status</th>
+        <th class="right">Action</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for po in pos %}
+      <tr class="{% if po.po_status == 'Submitted' %}row-selected{% elif po.po_status == 'Cancelled' %}row-muted{% endif %}">
+        <td class="fig nowrap" style="font-weight:500;">
+          {{ po.po_id }}
+          {% if po.line_items %}
+          <div class="cell-sub">{{ po.line_items|length }} line item(s): {% for li in po.line_items %}{{ li.part_id }} ({{ li.ordered_qty }}){% if not loop.last %}, {% endif %}{% endfor %}</div>
+          {% endif %}
+        </td>
+        <td>{{ po.company_name }} <span class="tag-code">{{ po.vendor_id }}</span></td>
+        <td class="fig nowrap">{{ po.order_date }}</td>
+        <td class="fig nowrap">
+          {{ po.expected_delivery_date }}
+          {% if po.received_date %}
+          <div class="cell-sub">Delivered {{ po.received_date }}</div>
+          {% endif %}
+        </td>
+        <td class="right fig nowrap">RM {{ "{:,.2f}".format(po.total_amount) }}</td>
+        <td>
+          {% if po.po_status == 'Received' %}
+            <span class="badge badge--ok">Received</span>
+          {% elif po.po_status == 'Submitted' %}
+            <span class="badge badge--warn">Submitted</span>
+          {% elif po.po_status == 'Cancelled' %}
+            <span class="badge badge--err">Cancelled</span>
+          {% else %}
+            <span class="badge">Draft</span>
+          {% endif %}
+        </td>
+        <td class="right">
+          <div class="action-group">
+          {% if po.po_status == 'Draft' %}
+            <a href="{{ url_for('m1.edit_po_page', po_id=po.po_id) }}" class="btn btn--card btn--sm">Edit</a>
+            <form method="POST" action="{{ url_for('m1.submit_po', po_id=po.po_id) }}" style="display:inline;">
+              <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+              <button type="submit" class="btn btn--ink btn--sm">Submit</button>
+            </form>
+            <form method="POST" action="{{ url_for('m1.delete_or_cancel_po', po_id=po.po_id) }}" style="display:inline;">
+              <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+              <button type="submit" class="btn btn--danger btn--sm">Delete draft</button>
+            </form>
+          {% elif po.po_status == 'Submitted' %}
+            <a href="{{ url_for('m1.qa', po_id=po.po_id) }}" class="btn btn--card btn--sm">Receive &amp; QA</a>
+            <form method="POST" action="{{ url_for('m1.delete_or_cancel_po', po_id=po.po_id) }}" style="display:inline;">
+              <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+              <button type="submit" class="btn btn--danger btn--sm">Cancel PO</button>
+            </form>
+          {% elif po.po_status == 'Received' %}
+            <span class="badge">Audit locked</span>
+          {% else %}
+            <span class="badge badge--err">Cancelled</span>
+          {% endif %}
+          </div>
+        </td>
+      </tr>
+      {% else %}
+      <tr>
+        <td colspan="7" class="cell-sub" style="text-align:center;padding:var(--space-md);">No purchase orders match the selected filters.</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  </div>
+</section>
+{% else %}
+<section style="padding-top:var(--space-md);border-top:var(--rule-hair) solid var(--color-rule);">
+  <div class="band-head">
+    <h2 class="band-title">Approved and restricted OEM vendor directory</h2>
+  </div>
+  <div class="table-wrap">
+  <table class="data-tbl">
+    <thead>
+      <tr>
+        <th>Vendor ID</th>
+        <th>Company &amp; OEM code</th>
+        <th>Primary contact</th>
+        <th>Lead time</th>
+        <th>Status</th>
+        <th class="right">Governance</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for v in vendors %}
+      <tr class="{% if v.vendor_status == 'Blacklisted' %}row-muted{% endif %}">
+        <td class="fig nowrap">{{ v.vendor_id }}</td>
+        <td>{{ v.company_name }} <code class="tag-code">{{ v.oem_code }}</code></td>
+        <td>{{ v.contact_person }}, <span class="fig">{{ v.phone }}</span><div class="cell-sub">{{ v.email }}</div></td>
+        <td class="fig nowrap">{{ v.lead_time_days }} days</td>
+        <td>
+          {% if v.vendor_status == 'Approved' %}
+            <span class="badge badge--ok">Approved</span>
+          {% elif v.vendor_status == 'Blacklisted' %}
+            <span class="badge badge--err">Blacklisted</span>
+          {% else %}
+            <span class="badge badge--warn">{{ v.vendor_status }}</span>
+          {% endif %}
+        </td>
+        <td class="right nowrap">
+          {% if v.vendor_status == 'Blacklisted' %}
+            <span class="badge badge--err">PO blocked</span>
+          {% elif v.active_po_count > 0 %}
+            <span class="badge badge--warn">{{ v.active_po_count }} active PO</span>
+            <form method="POST" action="{{ url_for('m1.blacklist_vendor', vendor_id=v.vendor_id) }}" style="display:inline;">
+              <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+              <button type="submit" class="btn btn--quiet btn--sm">Blacklist</button>
+            </form>
+          {% else %}
+            <form method="POST" action="{{ url_for('m1.blacklist_vendor', vendor_id=v.vendor_id) }}" style="display:inline;">
+              <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+              <button type="submit" class="btn btn--quiet btn--sm">Blacklist</button>
+            </form>
+          {% endif %}
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  </div>
+</section>
+{% endif %}
+
+<!-- Onboard OEM Vendor Modal -->
+<div id="vendor-modal" class="modal-scrim" style="display:none;">
+  <div class="modal-card" role="dialog" aria-labelledby="vendor-modal-title">
+    <div class="modal-head">
+      <div>
+        <h2 id="vendor-modal-title" class="band-title">Onboard OEM vendor</h2>
+        <div class="cell-sub">Process 1.1 — Register approved supplier</div>
+      </div>
+      <button type="button" class="btn btn--quiet btn--sm" aria-label="Close modal" onclick="document.getElementById('vendor-modal').style.display='none'">✕</button>
+    </div>
+    <form method="POST" action="{{ url_for('m1.create_vendor') }}">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <div class="modal-body">
+        <div class="form-grid-3">
+          <div class="field col-span-2">
+            <label class="field-label" for="v-company">Company name</label>
+            <input id="v-company" type="text" name="company_name" class="input" required placeholder="e.g. Samsung SDI Malaysia Sdn Bhd">
+          </div>
+          <div class="field">
+            <label class="field-label" for="v-oem">OEM code</label>
+            <input id="v-oem" type="text" name="oem_code" class="input fig" required placeholder="OEM-SDI-MY">
+          </div>
+        </div>
+        <div class="form-grid-3">
+          <div class="field">
+            <label class="field-label" for="v-contact">Contact person</label>
+            <input id="v-contact" type="text" name="contact_person" class="input" required>
+          </div>
+          <div class="field">
+            <label class="field-label" for="v-phone">Phone</label>
+            <input id="v-phone" type="text" name="phone" class="input fig" required placeholder="+603-8890-1234">
+          </div>
+          <div class="field">
+            <label class="field-label" for="v-lead">Lead time (days)</label>
+            <input id="v-lead" type="number" name="lead_time_days" min="1" value="7" class="input fig" required>
+          </div>
+        </div>
+        <div class="form-grid-3">
+          <div class="field">
+            <label class="field-label" for="v-email">Email</label>
+            <input id="v-email" type="email" name="email" class="input" required>
+          </div>
+          <div class="field col-span-2">
+            <label class="field-label" for="v-address">Warehouse &amp; billing address</label>
+            <input id="v-address" type="text" name="address" class="input" required>
+          </div>
+        </div>
+      </div>
+      <div class="modal-foot">
+        <div class="cell-sub">Default status: Approved</div>
+        <div style="display:flex;gap:var(--space-xs);">
+          <button type="button" class="btn btn--card" onclick="document.getElementById('vendor-modal').style.display='none'">Cancel</button>
+          <button type="submit" class="btn btn--ink">Register vendor</button>
+        </div>
+      </div>
+    </form>
+  </div>
+</div>
+{% endblock %}

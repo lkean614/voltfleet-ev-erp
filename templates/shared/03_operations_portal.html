@@ -1,0 +1,109 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="description" content="VoltFleet public overview for high-voltage EV service bays, battery grading, and OEM warranty adjudication.">
+<title>Operations Portal, VoltFleet</title>
+<link href="https://api.fontshare.com/v2/css?f[]=general-sans@400,500,600&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Geist+Mono:wght@400&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="{{ url_for('static', filename='css/app.css') }}">
+</head>
+<body>
+
+<div class="desk" style="display:flex;flex-direction:column;">
+  <header class="portal-nav">
+    <div class="brand-lockup">
+      <div class="brand-mark"><svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg></div>
+      <span class="brand-name">VoltFleet</span>
+    </div>
+    <div style="display:flex;align-items:center;gap:var(--space-md);">
+      {% if staff %}
+      <div style="text-align:right;line-height:1.25;">
+        <div class="staff-name">{{ staff.full_name }}</div>
+        <div class="staff-role">{{ staff.role.replace('_', ' ') }}</div>
+      </div>
+      <a href="{{ url_for('admin.dashboard') }}" class="btn btn--ink"><span>Open workshop</span></a>
+      {% else %}
+      <a href="{{ url_for('admin.login') }}" class="btn btn--ink"><span>Staff sign in</span></a>
+      {% endif %}
+    </div>
+  </header>
+
+  <main class="portal-hero">
+    <div style="display:flex;flex-direction:column;gap:var(--space-lg);max-width:540px;">
+      <h1 class="portal-h1">
+        High-voltage EV service bays, battery grading, and prorated warranty billing
+      </h1>
+      <p class="lead text-ink-2">
+        VoltFleet replaces workshop spreadsheets with certification-enforced bay scheduling, State-of-Health cell classification, automated parts replenishment, and 8-year / 160,000 km OEM warranty adjudication.
+      </p>
+      <div style="display:flex;align-items:center;gap:var(--space-sm);">
+        {% if staff %}
+        <a href="{{ url_for('admin.dashboard') }}" class="btn btn--ink"><span>Open workshop dashboard</span></a>
+        {% else %}
+        <a href="{{ url_for('admin.login') }}" class="btn btn--ink"><span>Staff sign in</span></a>
+        {% endif %}
+      </div>
+
+      <div class="stat-strip stat-strip--3" style="border-bottom:0;border-top:var(--rule-hair) solid var(--color-rule);padding-top:var(--space-md);padding-bottom:0;">
+        <div class="stat-cell">
+          <div class="fig" style="font-size:var(--text-lg);font-weight:600;">400 to 800 V</div>
+          <div class="cell-sub">HV bay rating checks</div>
+        </div>
+        <div class="stat-cell">
+          <div class="fig" style="font-size:var(--text-lg);font-weight:600;">30 min</div>
+          <div class="cell-sub">Safety turnaround buffer</div>
+        </div>
+        <div class="stat-cell">
+          <div class="fig" style="font-size:var(--text-lg);font-weight:600;">160,000 km</div>
+          <div class="cell-sub">OEM prorated warranty cap</div>
+        </div>
+      </div>
+    </div>
+
+    <section id="capabilities" class="sheet" style="display:flex;flex-direction:column;gap:var(--space-md);">
+      <div class="band-head" style="margin-bottom:0;padding-bottom:var(--space-sm);border-bottom:var(--rule-hair) solid var(--color-rule);">
+        <div>
+          <h2 class="band-title">EV Service Capabilities &amp; Safety Standards</h2>
+          <div class="band-meta">Shah Alam High-Voltage Service Hub</div>
+        </div>
+        <span class="badge badge--ok">DOSH HV Certified</span>
+      </div>
+
+      <div class="grid-2" style="gap:var(--space-md);">
+        <div class="well">
+          <div class="cell-sub">Battery health grading</div>
+          <div style="font-size:var(--text-lg);font-weight:600;margin-top:var(--space-2xs);">3-Tier SoH</div>
+          <div class="soh-zones" style="height:var(--space-xs);margin-top:var(--space-sm);">
+            <div class="zone-c"></div>
+            <div class="zone-b"></div>
+            <div class="zone-a"></div>
+          </div>
+          <div class="cell-sub" style="margin-top:var(--space-xs);">Grade A (&ge;85%), Grade B (70&ndash;84.99%), Grade C (&lt;70%)</div>
+        </div>
+
+        <div class="well">
+          <div style="display:flex;justify-content:space-between;align-items:center;">
+            <span class="cell-sub">OEM warranty coverage</span>
+            <span class="badge badge--paid">Prorated model</span>
+          </div>
+          <div class="fig nowrap" style="font-size:var(--text-lg);font-weight:600;margin-top:var(--space-2xs);">8 yrs / 160k km</div>
+          <div class="cell-sub" style="margin-top:var(--space-sm);">Full replacement or transparent co-pay below 70% SoH</div>
+        </div>
+      </div>
+
+      <table class="data-tbl">
+        <thead><tr><th>Service capability</th><th>Workshop standard</th><th class="right">Compliance</th></tr></thead>
+        <tbody>
+          <tr><td>High-voltage bays</td><td>400V and 800V insulated lifts, 30-min lockout</td><td class="right"><span class="badge badge--ok">Class 1 to 3</span></td></tr>
+          <tr><td>Battery diagnostics</td><td>Cell capacity bench testing and certified recycling</td><td class="right"><span class="badge badge--ok">DOE HazMat</span></td></tr>
+          <tr><td>Operating hours</td><td>Monday to Saturday, 08:00 to 18:00 MYT</td><td class="right"><span class="badge">Shah Alam</span></td></tr>
+        </tbody>
+      </table>
+    </section>
+  </main>
+</div>
+
+</body>
+</html>

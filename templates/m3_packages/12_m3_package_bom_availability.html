@@ -1,0 +1,98 @@
+{% extends "layout/base.html" %}
+{% block title %}Package BOM stock readiness, VoltFleet{% endblock %}
+{% block page_title %}Package BOM stock readiness{% endblock %}
+{% block page_subtitle %}Live component availability check{% endblock %}
+
+{% block topbar_actions %}
+<a href="{{ url_for('m3.packages') }}" class="btn btn--card">
+  <span>Back to catalog</span>
+</a>
+{% endblock %}
+
+{% block content %}
+{% if selected_pkg %}
+<section class="sheet" style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:var(--space-sm);">
+  <div>
+    <div style="display:flex;align-items:center;gap:var(--space-sm);flex-wrap:wrap;">
+      <span class="fig" style="font-size:var(--text-lg);font-weight:600;">{{ selected_pkg.servicepkg_id }} {{ selected_pkg.package_name }}</span>
+      {% if selected_pkg.is_booking_ready %}
+      <span class="badge badge--ok">Booking ready</span>
+      {% else %}
+      <span class="badge badge--err">Stock shortage</span>
+      {% endif %}
+    </div>
+    <div class="cell-sub" style="margin-top:var(--space-2xs);">
+      Required Cert: Level {{ selected_pkg.required_cert_level }},
+      Est. Labor: {{ "%.2f"|format(selected_pkg.estimated_labor_hours) }} hrs,
+      Base Labor Price: RM {{ "%.2f"|format(selected_pkg.base_price) }}
+    </div>
+  </div>
+  <a href="{{ url_for('m3.packages', selected=selected_pkg.servicepkg_id) }}" class="btn btn--ink">
+    <span>View in catalog</span>
+  </a>
+</section>
+{% endif %}
+
+<section>
+  <div class="band-head">
+    <h2 class="band-title">Live warehouse BOM readiness matrix</h2>
+    {% if filtered_pkg_id %}
+    <a href="{{ url_for('m3.bom_readiness') }}" class="btn btn--quiet btn--sm">Show all packages</a>
+    {% endif %}
+  </div>
+  <div class="table-wrap">
+  <table class="data-tbl">
+    <thead>
+      <tr>
+        <th>Package</th>
+        <th>Part SKU</th>
+        <th>Requirement</th>
+        <th class="right">Qty needed</th>
+        <th class="right">On hand</th>
+        <th class="right">ROP level</th>
+        <th>Warehouse bin</th>
+        <th>Readiness</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for row in bom_rows %}
+      <tr>
+        <td class="fig">
+          <a href="{{ url_for('m3.bom_readiness', servicepkg_id=row.servicepkg_id) }}" style="color:inherit;text-decoration:none;">
+            {{ row.servicepkg_id }}
+          </a>
+        </td>
+        <td><strong>{{ row.part_id }}</strong> {{ row.part_name }}</td>
+        <td>
+          {% if row.is_mandatory %}
+          <span class="badge badge--paid">Mandatory</span>
+          {% else %}
+          <span class="badge">Optional</span>
+          {% endif %}
+        </td>
+        <td class="right fig">{{ row.required_qty }}</td>
+        <td class="right fig" style="font-weight:500;">{{ row.stock_qty }}</td>
+        <td class="right fig">{{ row.reorder_level }}</td>
+        <td><code>{{ row.bin_location }}</code></td>
+        <td>
+          {% if row.readiness_status in ('Quarantined', 'Discontinued') %}
+          <span class="badge badge--err">{{ row.readiness_status }}</span>
+          {% elif row.readiness_status == 'Shortage' %}
+          <span class="badge badge--err">Shortage ({{ row.stock_qty }}/{{ row.required_qty }})</span>
+          {% elif row.readiness_status == 'Below_ROP' %}
+          <span class="badge badge--warn">In stock (Below ROP)</span>
+          {% else %}
+          <span class="badge badge--ok">Ready ({{ row.stock_qty }} units)</span>
+          {% endif %}
+        </td>
+      </tr>
+      {% else %}
+      <tr>
+        <td colspan="8" class="text-ink-2">No BOM components attached.</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  </div>
+</section>
+{% endblock %}

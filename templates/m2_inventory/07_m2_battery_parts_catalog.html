@@ -1,0 +1,227 @@
+{% extends "layout/base.html" %}
+{% block title %}Battery &amp; parts catalog, VoltFleet{% endblock %}
+{% block page_title %}Battery &amp; parts catalog{% endblock %}
+{% block page_subtitle %}Serialized HV packs and warehouse reorder levels{% endblock %}
+
+{% block topbar_actions %}
+<form method="GET" action="{{ url_for('m2.inventory') }}" style="display:flex;gap:var(--space-xs);align-items:center;">
+  <input type="hidden" name="tab" value="{{ filters.tab }}">
+  <input type="hidden" name="category" value="{{ filters.category }}">
+  <input type="hidden" name="grade_status" value="{{ filters.grade_status }}">
+  <input type="hidden" name="pack_status" value="{{ filters.pack_status }}">
+  <input type="hidden" name="health_status" value="{{ filters.health_status }}">
+  <input type="hidden" name="bin_location" value="{{ filters.bin_location }}">
+  <input type="hidden" name="min_soh" value="{{ filters.min_soh }}">
+  <input type="hidden" name="max_soh" value="{{ filters.max_soh }}">
+  <input type="text" name="q" value="{{ filters.q }}" placeholder="Search serial, SKU, bin..." class="input input--sm" style="width:210px;">
+  <button type="submit" class="btn btn--card btn--sm">Search</button>
+</form>
+{% if can_write %}
+<a href="{{ url_for('m2.intake') }}" class="btn btn--card">
+  <span class="icon-box"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><line x1="4" y1="21" x2="4" y2="14"/><line x1="4" y1="10" x2="4" y2="3"/><line x1="12" y1="21" x2="12" y2="12"/><line x1="12" y1="8" x2="12" y2="3"/><line x1="20" y1="21" x2="20" y2="16"/><line x1="20" y1="12" x2="20" y2="3"/><line x1="1" y1="14" x2="7" y2="14"/><line x1="9" y1="8" x2="15" y2="8"/><line x1="17" y1="16" x2="23" y2="16"/></svg></span>
+  <span>Stock-take / scrap</span>
+</a>
+<a href="{{ url_for('m2.intake') }}" class="btn btn--ink">
+  <span class="icon-box"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg></span>
+  <span>Register battery pack</span>
+</a>
+{% endif %}
+{% endblock %}
+
+{% block content %}
+<form method="GET" action="{{ url_for('m2.inventory') }}" class="filter-bar" style="flex-wrap:wrap;gap:var(--space-xs);">
+  <input type="hidden" name="tab" value="{{ filters.tab }}">
+  <input type="hidden" name="q" value="{{ filters.q }}">
+  <div class="filter-controls" style="flex-wrap:wrap;">
+    <div class="groove-tabs" role="tablist" aria-label="Catalog view">
+      <a href="{{ url_for('m2.inventory', tab='batteries', category=filters.category, grade_status=filters.grade_status, pack_status=filters.pack_status, bin_location=filters.bin_location, min_soh=filters.min_soh, max_soh=filters.max_soh, q=filters.q) }}"
+         class="tab-btn {% if filters.tab != 'parts' %}is-active{% endif %}">Serialized batteries ({{ batteries|length }})</a>
+      <a href="{{ url_for('m2.inventory', tab='parts', category=filters.category, health_status=filters.health_status, bin_location=filters.bin_location, q=filters.q) }}"
+         class="tab-btn {% if filters.tab == 'parts' %}is-active{% endif %}">Spare parts &amp; ROP ({{ parts|length }})</a>
+    </div>
+    <select name="category" class="input input--sm" style="width:155px;" aria-label="Category">
+      <option value="All">Category: All</option>
+      {% for cat in categories %}
+      <option value="{{ cat }}" {% if filters.category == cat %}selected{% endif %}>{{ cat }}</option>
+      {% endfor %}
+    </select>
+    {% if filters.tab != 'parts' %}
+    <select name="grade_status" class="input input--sm" style="width:130px;" aria-label="Battery grade">
+      <option value="All">Grade: All</option>
+      {% for g in grades %}
+      <option value="{{ g }}" {% if filters.grade_status == g %}selected{% endif %}>{{ g }}</option>
+      {% endfor %}
+    </select>
+    <select name="pack_status" class="input input--sm" style="width:145px;" aria-label="Pack status">
+      <option value="All">Pack: All</option>
+      {% for ps in pack_statuses %}
+      <option value="{{ ps }}" {% if filters.pack_status == ps %}selected{% endif %}>{{ ps.replace('_', ' ') }}</option>
+      {% endfor %}
+    </select>
+    {% else %}
+    <select name="health_status" class="input input--sm" style="width:145px;" aria-label="Health status">
+      <option value="All">Health: All</option>
+      {% for hs in health_statuses %}
+      <option value="{{ hs }}" {% if filters.health_status == hs %}selected{% endif %}>{{ hs.replace('_', ' ') }}</option>
+      {% endfor %}
+    </select>
+    {% endif %}
+    <input type="text" name="bin_location" value="{{ filters.bin_location }}" placeholder="Bin..." class="input input--sm" style="width:110px;" aria-label="Bin location">
+    {% if filters.tab != 'parts' %}
+    <input type="number" step="0.01" name="min_soh" value="{{ filters.min_soh }}" placeholder="Min SoH%" class="input input--sm fig" style="width:95px;" aria-label="Minimum SoH">
+    <input type="number" step="0.01" name="max_soh" value="{{ filters.max_soh }}" placeholder="Max SoH%" class="input input--sm fig" style="width:95px;" aria-label="Maximum SoH">
+    {% endif %}
+    <button type="submit" class="btn btn--card btn--sm">Filter</button>
+    <a href="{{ url_for('m2.inventory', tab=filters.tab) }}" class="btn btn--ghost btn--sm">Clear</a>
+  </div>
+  <div style="display:flex;gap:var(--space-xs);align-items:center;flex-wrap:wrap;">
+    {% for lp in low_stock_parts %}
+    <span class="badge {% if lp.stock_qty <= (lp.reorder_level // 2) %}badge--err{% else %}badge--warn{% endif %}">
+      {{ lp.part_id }}: {{ lp.stock_qty }} left (ROP {{ lp.reorder_level }})
+    </span>
+    {% endfor %}
+  </div>
+</form>
+
+{% if filters.tab != 'parts' %}
+<section>
+  <div class="band-head">
+    <h2 class="band-title">Serialized high-voltage battery asset registry</h2>
+    <span class="band-meta">Grade A (&ge;85%), Grade B (70 to 84.99%), Grade C (&lt;70%)</span>
+  </div>
+  <div class="table-wrap">
+  <table class="data-tbl">
+    <thead>
+      <tr>
+        <th>Serial barcode</th>
+        <th>Catalog SKU</th>
+        <th class="right">Nominal / current</th>
+        <th class="right">Cycles</th>
+        <th style="width:170px;">State-of-Health</th>
+        <th>Grade</th>
+        <th>Pack status</th>
+        <th>Bin location</th>
+        {% if can_write %}<th class="right">Action</th>{% endif %}
+      </tr>
+    </thead>
+    <tbody>
+      {% for b in batteries %}
+      <tr class="{% if b.pack_status == 'Scrapped' %}row-muted{% endif %}">
+        <td class="nowrap" style="font-weight:500;">
+          <code>{{ b.battery_serial_no }}</code>
+          {% if b.po_id %}
+          <div class="cell-sub">{{ b.po_id }}</div>
+          {% endif %}
+        </td>
+        <td>{{ b.part_name }} <span class="tag-code">{{ "%.0f"|format(b.nominal_voltage_v) }} V</span></td>
+        <td class="right fig nowrap">{{ "%.1f"|format(b.initial_capacity_kwh) }} / {{ "%.1f"|format(b.current_capacity_kwh) }} kWh</td>
+        <td class="right fig">{{ b.cycle_count }}</td>
+        <td>
+          {% set soh_int = b.soh_pct|int %}
+          <div class="meter-row">
+            <div class="meter-track">
+              <div class="meter-fill {% if b.grade_status == 'Grade A' %}fill-ok{% elif b.grade_status == 'Grade B' %}fill-warn{% else %}fill-err{% endif %}" style="width:{{ [soh_int, 100]|min }}%;"></div>
+            </div>
+            <span class="fig">{{ "%.2f"|format(b.soh_pct) }}%</span>
+          </div>
+        </td>
+        <td>
+          {% if b.grade_status == 'Grade A' %}
+            <span class="badge badge--ok">Grade A</span>
+          {% elif b.grade_status == 'Grade B' %}
+            <span class="badge badge--warn">Grade B</span>
+          {% else %}
+            <span class="badge badge--err">Grade C</span>
+          {% endif %}
+        </td>
+        <td>
+          {% if b.pack_status == 'In_Stock' %}
+            <span class="badge badge--ok">In stock</span>
+          {% else %}
+            <span class="badge">{{ b.pack_status.replace('_', ' ') }}</span>
+          {% endif %}
+        </td>
+        <td><code>{{ b.bin_location }}</code></td>
+        {% if can_write %}
+        <td class="right nowrap">
+          <a href="{{ url_for('m2.intake', serial=b.battery_serial_no) }}" class="btn btn--card btn--sm">Manage</a>
+        </td>
+        {% endif %}
+      </tr>
+      {% else %}
+      <tr>
+        <td colspan="{% if can_write %}9{% else %}8{% endif %}" style="text-align:center;color:var(--color-ink-muted);padding:var(--space-lg);">
+          No serialized battery packs match the selected filters.
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  </div>
+</section>
+{% endif %}
+
+<section style="margin-top:var(--space-lg);">
+  <div class="band-head">
+    <h2 class="band-title">Spare parts &amp; reorder point (ROP) catalog</h2>
+    <span class="band-meta">ROP = ceil(Daily Burn Rate &times; Vendor Lead Time) + Safety Stock</span>
+  </div>
+  <div class="table-wrap">
+  <table class="data-tbl">
+    <thead>
+      <tr>
+        <th>Part ID / SKU</th>
+        <th>Part name &amp; category</th>
+        <th class="right">Voltage</th>
+        <th class="right">Unit cost</th>
+        <th class="right">Stock / ROP</th>
+        <th>Health status</th>
+        <th>Bin location</th>
+        {% if can_write %}<th class="right">Stock-take</th>{% endif %}
+      </tr>
+    </thead>
+    <tbody>
+      {% for p in parts %}
+      <tr class="{% if p.health_status == 'Discontinued' %}row-muted{% endif %}">
+        <td class="nowrap">
+          <strong>{{ p.part_id }}</strong>
+          <div class="cell-sub"><code>{{ p.part_sku }}</code></div>
+        </td>
+        <td>
+          {{ p.part_name }}
+          <div class="cell-sub">{{ p.category }} &middot; {{ p.vendor_name }}</div>
+        </td>
+        <td class="right fig nowrap">{{ "%.0f"|format(p.nominal_voltage_v) }} V</td>
+        <td class="right fig nowrap">RM {{ "{:,.2f}".format(p.unit_cost) }}</td>
+        <td class="right fig nowrap">
+          <strong>{{ p.stock_qty }}</strong> / {{ p.reorder_level }}
+          <div class="cell-sub">Safety {{ p.safety_stock }} &middot; Burn {{ p.daily_burn_rate }}/d</div>
+        </td>
+        <td>
+          {% if p.health_status == 'Serviceable' %}
+            <span class="badge badge--ok">Serviceable</span>
+          {% elif p.health_status == 'Low_Stock' %}
+            <span class="badge badge--warn">Low stock</span>
+          {% else %}
+            <span class="badge badge--err">{{ p.health_status }}</span>
+          {% endif %}
+        </td>
+        <td><code>{{ p.bin_location }}</code></td>
+        {% if can_write %}
+        <td class="right nowrap">
+          <a href="{{ url_for('m2.intake', part_id=p.part_id) }}#stocktake-panel" class="btn btn--card btn--sm">Adjust</a>
+        </td>
+        {% endif %}
+      </tr>
+      {% else %}
+      <tr>
+        <td colspan="{% if can_write %}8{% else %}7{% endif %}" style="text-align:center;color:var(--color-ink-muted);padding:var(--space-lg);">
+          No spare part SKUs match the selected filters.
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  </div>
+</section>
+{% endblock %}

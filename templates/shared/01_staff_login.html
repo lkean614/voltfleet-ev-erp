@@ -1,0 +1,63 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="description" content="VoltFleet staff sign in for Shah Alam High-Voltage Service Center.">
+<meta name="csrf-token" content="{{ csrf_token() }}">
+<title>Staff Sign In, VoltFleet</title>
+<link href="https://api.fontshare.com/v2/css?f[]=general-sans@400,500,600&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Geist+Mono:wght@400&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="{{ url_for('static', filename='css/app.css') }}">
+</head>
+<body>
+
+<main class="desk login-stage">
+  <div class="sheet login-sheet">
+    <div class="brand-lockup">
+      <div class="brand-mark"><svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg></div>
+      <span class="brand-name">VoltFleet</span>
+    </div>
+
+    <div>
+      <h1 class="login-title">Sign in to VoltFleet</h1>
+      <p class="cell-sub" style="margin-top: var(--space-2xs);">Shah Alam High-Voltage Service Center</p>
+    </div>
+
+    {% with messages = get_flashed_messages(with_categories=true) %}
+      {% if messages %}
+      <div class="flash-stack" role="status" aria-live="polite" style="margin-bottom:0;">
+        {% for category, message in messages %}
+        <div class="flash-banner flash-banner--{{ category }}">
+          <span>{{ message }}</span>
+        </div>
+        {% endfor %}
+      </div>
+      {% endif %}
+    {% endwith %}
+
+    <form method="POST" action="{{ url_for('admin.login') }}" class="form-stack">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <div class="field">
+        <label for="email" class="field-label">Staff email</label>
+        <input id="email" name="email" type="email" class="input fig" required autocomplete="email" placeholder="lim.weijun@voltfleet.my" value="{{ email|default('') }}">
+      </div>
+
+      <div class="field">
+        <div class="field-head">
+          <label for="password" class="field-label">Password</label>
+          <a href="{{ url_for('admin.portal') }}" class="cell-sub">Back to portal</a>
+        </div>
+        <input id="password" name="password" type="password" class="input" required autocomplete="current-password" placeholder="Enter password">
+      </div>
+
+      <button type="submit" class="btn btn--ink full-w" style="margin-top: var(--space-xs);">
+        <span>Sign in</span>
+      </button>
+    </form>
+  </div>
+  <p class="band-meta">Authorized VoltFleet staff only</p>
+</main>
+
+</body>
+</html>

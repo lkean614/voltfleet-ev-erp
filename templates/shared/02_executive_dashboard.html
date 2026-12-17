@@ -1,0 +1,130 @@
+{% extends "layout/base.html" %}
+{% block title %}Executive dashboard, VoltFleet{% endblock %}
+{% block page_title %}Executive dashboard{% endblock %}
+{% block page_subtitle %}Shah Alam Service Center{% endblock %}
+
+{% block content %}
+<section class="stat-strip" aria-label="Workshop summary">
+  <div class="stat-cell">
+    <div class="stat-label">Active workshop orders</div>
+    <div class="stat-value fig">{{ stats.active_wo_count }}</div>
+    <div class="stat-delta">
+      {{ stats.repairing_count }} repairing, {{ stats.booked_count }} booked{% if stats.diagnostic_count %}, {{ stats.diagnostic_count }} diagnostic{% endif %}{% if stats.waiting_parts_count %}, {{ stats.waiting_parts_count }} waiting parts{% endif %}{% if stats.qc_testing_count %}, {{ stats.qc_testing_count }} QC{% endif %}
+    </div>
+  </div>
+  <div class="stat-cell">
+    <div class="stat-label">SKUs below reorder point</div>
+    <div class="stat-value fig text-paid">{{ stats.low_stock_count }}</div>
+    <div class="stat-delta text-warn">{{ stats.low_stock_names }}</div>
+  </div>
+  <div class="stat-cell">
+    <div class="stat-label">Grade A swap-ready packs</div>
+    <div class="stat-value fig">{{ stats.grade_a_in_stock }}</div>
+    <div class="stat-delta text-ok">
+      {% if stats.grade_a_in_stock > 0 %}
+        SoH {{ "%.2f"|format(stats.grade_a_min_soh) }}%&ndash;{{ "%.2f"|format(stats.grade_a_max_soh) }}% in stock
+      {% else %}
+        No Grade A packs in stock
+      {% endif %}
+    </div>
+  </div>
+  <div class="stat-cell">
+    <div class="stat-label">Approved OEM subsidies</div>
+    <div class="stat-value fig">RM {{ "{:,.2f}".format(stats.total_subsidy) }}</div>
+    <div class="stat-delta text-ok">
+      {{ stats.unpaid_invoices }} unpaid (RM {{ "{:,.2f}".format(stats.unpaid_total) }}), {{ stats.settled_invoices }} settled (RM {{ "{:,.2f}".format(stats.settled_total) }})
+    </div>
+  </div>
+</section>
+
+<div class="grid-2-1">
+  <section class="sheet">
+    <div class="band-head">
+      <div>
+        <h2 class="band-title">Live workshop stage breakdown</h2>
+        <div class="band-meta">Active work orders across M4 repair stages (PostgreSQL live aggregate)</div>
+      </div>
+      <div class="band-meta fig">{{ stats.active_wo_count }} active</div>
+    </div>
+    <div class="kv-list">
+      {% for item in stats.stage_breakdown %}
+      <div class="kv-row">
+        <div class="cell-stack">
+          <div style="font-weight:500;">{{ item.stage }}</div>
+          <div class="cell-sub">
+            {% if stats.active_wo_count > 0 %}
+              {{ "%.0f"|format((item.count / stats.active_wo_count) * 100) }}% of active queue
+            {% else %}
+              0% of active queue
+            {% endif %}
+          </div>
+        </div>
+        <span class="badge {% if item.stage == 'Repairing' and item.count > 0 %}badge--warn{% elif item.count > 0 %}badge--ok{% endif %} fig">{{ item.count }}</span>
+      </div>
+      {% endfor %}
+    </div>
+  </section>
+
+  <section class="well">
+    <div class="band-head">
+      <h2 class="band-title">Live bay readiness</h2>
+      <span class="band-meta">{{ bays|length }} bays</span>
+    </div>
+    <div class="kv-list">
+      {% for bay in bays %}
+      <div class="kv-row">
+        <div class="cell-stack">
+          <div style="font-weight:500;">{{ bay.bay_id }} ({{ bay.bay_name }})</div>
+          <div class="cell-sub">
+            <span class="fig">{{ bay.max_voltage_rating_v|int }} V</span>, Cert L{{ bay.min_cert_required }}
+            {% if bay.active_workorder_id %}
+              &middot; <span class="fig">{{ bay.active_workorder_id }}</span> ({{ bay.active_work_status }}, {{ bay.active_plate_no }})
+            {% endif %}
+          </div>
+        </div>
+        <span class="badge {% if bay.bay_status == 'Available' %}badge--ok{% elif bay.bay_status == 'Occupied' %}badge--warn{% else %}badge--err{% endif %}">{{ bay.bay_status }}</span>
+      </div>
+      {% endfor %}
+    </div>
+  </section>
+</div>
+
+<section>
+  <div class="band-head">
+    <h2 class="band-title">Active workshop queue</h2>
+    <span class="band-meta">{{ work_orders|length }} active orders</span>
+  </div>
+  <div class="table-wrap">
+  <table class="data-tbl">
+    <thead>
+      <tr>
+        <th>Work order</th>
+        <th>Vehicle and owner</th>
+        <th>Service package</th>
+        <th>Bay and technician</th>
+        <th>Scheduled window</th>
+        <th>Stage</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for wo in work_orders %}
+      <tr>
+        <td class="fig nowrap" style="font-weight:500;">{{ wo.workorder_id }}</td>
+        <td>{{ wo.vehicle_make }} {{ wo.vehicle_model }} ({{ wo.plate_no }}), {{ wo.owner_name }}</td>
+        <td>{{ wo.servicepkg_id }} {{ wo.package_name }} <span class="tag-code">L{{ wo.required_cert_level }}</span></td>
+        <td>{{ wo.bay_id }}, {{ wo.tech_name }}</td>
+        <td class="fig nowrap">{{ wo.start_datetime.strftime('%Y-%m-%d %H:%M') }} to {{ wo.est_completion_datetime.strftime('%H:%M') }}</td>
+        <td>
+          <span class="badge {% if wo.work_status == 'Repairing' %}badge--warn{% elif wo.work_status == 'QC Testing' %}badge--ok{% endif %}">{{ wo.work_status }}</span>
+        </td>
+      </tr>
+      {% else %}
+      <tr>
+        <td colspan="6" class="cell-sub">No active work orders in the queue.</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  </div>
+</section>
+{% endblock %}

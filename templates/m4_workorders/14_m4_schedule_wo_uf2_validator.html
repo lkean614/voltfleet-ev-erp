@@ -1,0 +1,218 @@
+{% extends "layout/base.html" %}
+{% block title %}Work order scheduling &amp; validator, VoltFleet{% endblock %}
+{% block page_title %}Work order scheduling &amp; validator{% endblock %}
+{% block page_subtitle %}UF-2 4-Gate safety certification, dynamic TAT &amp; overlap protection{% endblock %}
+
+{% block topbar_actions %}
+<a href="{{ url_for('m4.schedule') }}" class="btn btn--card"><span>Back to schedule</span></a>
+{% endblock %}
+
+{% block content %}
+<div class="grid-5-7">
+  <form method="POST" action="{{ url_for('m4.dispatch') }}" class="well form-stack" id="uf2-dispatch-form">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <div class="band-head" style="margin-bottom:0;">
+      <div>
+        <h2 class="band-title">Proposed work order dispatch</h2>
+        <div class="band-meta">Booking &amp; assignment parameters</div>
+      </div>
+      <span class="tag-code">UF-2</span>
+    </div>
+
+    <div class="field">
+      <label class="field-label" for="vehicle_id">Customer EV asset</label>
+      <select id="vehicle_id" name="vehicle_id" class="input" required>
+        <option value="">Select EV vehicle...</option>
+        {% for v in options.vehicles %}
+        <option value="{{ v.vehicle_id }}" {% if form_data.vehicle_id == v.vehicle_id %}selected{% endif %}>
+          {{ v.vehicle_id }} &mdash; {{ v.vehicle_make }} {{ v.vehicle_model }} ({{ v.plate_no }}) [{{ v.vehicle_status }}]
+        </option>
+        {% endfor %}
+      </select>
+    </div>
+
+    <div class="field">
+      <label class="field-label" for="servicepkg_id">Service package</label>
+      <select id="servicepkg_id" name="servicepkg_id" class="input" required>
+        <option value="">Select service package...</option>
+        {% for p in options.packages %}
+        <option value="{{ p.servicepkg_id }}" {% if form_data.servicepkg_id == p.servicepkg_id %}selected{% endif %}>
+          {{ p.servicepkg_id }} &mdash; {{ p.package_name }} (Cert L{{ p.required_cert_level }}, {{ "%.1f"|format(p.estimated_labor_hours) }}h)
+        </option>
+        {% endfor %}
+      </select>
+    </div>
+
+    <div class="field">
+      <label class="field-label" for="bay_id">Target service bay</label>
+      <select id="bay_id" name="bay_id" class="input" required>
+        <option value="">Select service bay...</option>
+        {% for b in options.bays %}
+        <option value="{{ b.bay_id }}" {% if form_data.bay_id == b.bay_id %}selected{% endif %}>
+          {{ b.bay_id }} &mdash; {{ b.bay_name }} (Min Cert L{{ b.min_cert_required }}, {{ b.bay_status }})
+        </option>
+        {% endfor %}
+      </select>
+    </div>
+
+    <div class="field">
+      <label class="field-label" for="technician_id">Assigned technician</label>
+      <select id="technician_id" name="technician_id" class="input" required>
+        <option value="">Select certified technician...</option>
+        {% for t in options.technicians %}
+        <option value="{{ t.technician_id }}" {% if form_data.technician_id == t.technician_id %}selected{% endif %}>
+          {{ t.technician_id }} &mdash; {{ t.tech_name }} (Level {{ t.cert_level }}, {{ t.tech_status }})
+        </option>
+        {% endfor %}
+      </select>
+    </div>
+
+    <div class="form-grid-2">
+      <div class="field">
+        <label class="field-label" for="start_datetime">Proposed start time</label>
+        <input id="start_datetime" type="text" name="start_datetime" value="{{ form_data.start_datetime }}" placeholder="YYYY-MM-DD HH:MM" class="input fig" required>
+      </div>
+      <div class="field">
+        <div class="field-label">Projected TAT</div>
+        <div id="projected-tat-preview" class="input input--readonly fig">
+          {% if validation_result and validation_result.gate2 %}
+            {{ "%.2f"|format(validation_result.gate2.tat_hours) }} hrs (Est. End: {{ validation_result.est_completion.strftime('%H:%M') }})
+          {% else %}
+            Pending UF-2 check
+          {% endif %}
+        </div>
+      </div>
+    </div>
+
+    <div class="field">
+      <label class="field-label" for="diagnostic_notes">Initial booking notes (optional)</label>
+      <input id="diagnostic_notes" type="text" name="diagnostic_notes" value="{{ form_data.diagnostic_notes }}" placeholder="Customer complaint or bay prep notes" class="input">
+    </div>
+
+    <div style="display:flex;gap:var(--space-xs);">
+      <button type="submit" name="action" value="validate" class="btn btn--card" style="flex:1;">Run 4-Gate UF-2 Check</button>
+      <button type="submit" name="action" value="schedule" class="btn btn--ink" style="flex:1;">Schedule Work Order</button>
+    </div>
+  </form>
+
+  <section class="sheet">
+    <div class="band-head">
+      <div>
+        <h2 class="band-title">4-Gate Safety &amp; Conflict Validator</h2>
+        <div class="band-meta">Safety certification, dynamic turnaround time, and overlap enforcement</div>
+      </div>
+      {% if validation_ok is sameas true %}
+      <span class="badge badge--ok">Slot approved</span>
+      {% elif validation_ok is sameas false %}
+      <span class="badge badge--err">Validation blocked</span>
+      {% else %}
+      <span class="badge">Ready to validate</span>
+      {% endif %}
+    </div>
+
+    {% if validation_result %}
+    <div class="form-stack" style="margin-bottom:var(--space-md);">
+      <div class="gate-row {% if not validation_result.gate1.passed %}gate-row--err{% endif %}">
+        <div>
+          <div class="{% if not validation_result.gate1.passed %}text-err{% else %}text-ok{% endif %}" style="font-weight:500;">
+            Gate 1: Certification &amp; bay readiness guard
+          </div>
+          <div class="cell-sub" style="color:var(--color-ink);">
+            {% if validation_result.gate1.passed %}
+              Technician cert and bay isolation rating satisfy package requirements.
+            {% else %}
+              {{ validation_result.gate1.errors | join(' ') }}
+            {% endif %}
+          </div>
+        </div>
+        <span class="badge {% if validation_result.gate1.passed %}badge--ok{% else %}badge--err{% endif %}">
+          {{ 'Passed' if validation_result.gate1.passed else 'Blocked' }}
+        </span>
+      </div>
+
+      {% if validation_result.gate2 %}
+      <div class="gate-row">
+        <div>
+          <div style="font-weight:500;">Gate 2: Dynamic TAT calculation</div>
+          <div class="fig cell-sub">
+            {{ "%.2f"|format(validation_result.gate2.h_base) }}h base x {{ "%.2f"|format(validation_result.gate2.eta_cert) }} proficiency
+            + {{ "%.2f"|format(validation_result.gate2.h_safety) }}h HV safety
+            + {{ "%.2f"|format(validation_result.gate2.h_queue) }}h queue ({{ validation_result.gate2.q_active }} active)
+            = {{ "%.2f"|format(validation_result.gate2.tat_hours) }} hrs
+          </div>
+        </div>
+        <span class="badge">Computed</span>
+      </div>
+      {% endif %}
+
+      {% if validation_result.gate3 %}
+      <div class="gate-row {% if not validation_result.gate3.passed %}gate-row--err{% endif %}">
+        <div>
+          <div class="{% if not validation_result.gate3.passed %}text-err{% else %}text-ok{% endif %}" style="font-weight:500;">
+            Gate 3: Bay, technician &amp; vehicle overlap check
+          </div>
+          <div class="cell-sub" style="color:var(--color-ink);">
+            {% if validation_result.gate3.passed %}
+              No interval overlaps across Bay, Technician, or Vehicle.
+            {% else %}
+              {% for c in validation_result.gate3.conflicts %}{{ c.reason }}{% if not loop.last %}; {% endif %}{% endfor %}
+            {% endif %}
+          </div>
+        </div>
+        <span class="badge {% if validation_result.gate3.passed %}badge--ok{% else %}badge--err{% endif %}">
+          {{ 'Clear' if validation_result.gate3.passed else 'Conflict' }}
+        </span>
+      </div>
+      {% endif %}
+    </div>
+
+    {% if validation_result.gate4_recommendations %}
+    <div style="font-weight:500;margin-bottom:var(--space-xs);">Gate 4: Top {{ validation_result.gate4_recommendations|length }} conflict-free recommended slots (08:00–18:00, 7-day horizon)</div>
+    <div class="table-wrap">
+    <table class="data-tbl data-tbl--compact">
+      <thead>
+        <tr>
+          <th>Recommended slot</th>
+          <th>Bay</th>
+          <th>Certified technician</th>
+          <th>Projected TAT</th>
+          <th class="right">Action</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for rec in validation_result.gate4_recommendations %}
+        <tr class="{% if loop.first %}row-selected{% endif %}">
+          <td class="fig nowrap" style="font-weight:500;">{{ rec.start_str }} to {{ rec.end_str }}</td>
+          <td class="nowrap"><code>{{ rec.bay_id }}</code></td>
+          <td class="nowrap">{{ rec.tech_name }} <span class="tag-code">L{{ rec.tech_cert_level }}</span></td>
+          <td class="fig nowrap">{{ "%.2f"|format(rec.tat_hours) }} hrs</td>
+          <td class="right">
+            <button type="button"
+                    class="btn {% if loop.first %}btn--ink{% else %}btn--card{% endif %} btn--sm"
+                    onclick="applyRecommendedSlot('{{ rec.bay_id }}', '{{ rec.technician_id }}', '{{ rec.start_str }}', '{{ '%.2f'|format(rec.tat_hours) }}', '{{ rec.end_str }}');">
+              Apply slot
+            </button>
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    </div>
+    <script>
+      function applyRecommendedSlot(bayId, techId, startStr, tatHours, endStr) {
+        document.getElementById('bay_id').value = bayId;
+        document.getElementById('technician_id').value = techId;
+        document.getElementById('start_datetime').value = startStr;
+        var tatEl = document.getElementById('projected-tat-preview');
+        if (tatEl) {
+          tatEl.textContent = tatHours + ' hrs (Est. End: ' + endStr + ')';
+        }
+      }
+    </script>
+    {% endif %}
+    {% else %}
+    <div class="cell-sub">Select a vehicle, service package, service bay, technician, and start time on the left, then click <strong>Run 4-Gate UF-2 Check</strong> or <strong>Schedule Work Order</strong>.</div>
+    {% endif %}
+  </section>
+</div>
+{% endblock %}

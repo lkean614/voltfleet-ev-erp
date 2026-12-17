@@ -1,0 +1,208 @@
+{% extends "layout/base.html" %}
+{% block title %}Battery SoH grading &amp; ROP engine, VoltFleet{% endblock %}
+{% block page_title %}Battery SoH grading &amp; ROP engine{% endblock %}
+{% block page_subtitle %}Automated battery health grading &amp; reorder check{% endblock %}
+
+{% block topbar_actions %}
+<a href="{{ url_for('m2.inventory') }}" class="btn btn--card"><span>Back to catalog</span></a>
+{% endblock %}
+
+{% block content %}
+<div class="grid-5-7">
+  <section class="well form-stack">
+    <div class="band-head" style="margin-bottom:0;">
+      <div>
+        <h2 class="band-title">Diagnostic test &amp; warehouse scan</h2>
+        <div class="band-meta">Live bench test &amp; replenishment inputs</div>
+      </div>
+    </div>
+
+    <form method="POST" action="{{ url_for('m2.soh_rop') }}" class="form-stack" style="gap:var(--space-sm);">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <div class="field">
+        <label class="field-label" for="battery_serial_no">Serialized battery pack</label>
+        <select id="battery_serial_no" name="battery_serial_no" class="input" required
+                onchange="window.location='{{ url_for('m2.soh_rop') }}?serial=' + encodeURIComponent(this.value)">
+          {% for b in batteries %}
+          <option value="{{ b.battery_serial_no }}"
+            {% if selected_battery and selected_battery.battery_serial_no == b.battery_serial_no %}selected{% endif %}>
+            {{ b.battery_serial_no }} ({{ b.part_id }}) — {{ b.grade_status }} / {{ b.pack_status.replace('_', ' ') }}
+          </option>
+          {% endfor %}
+        </select>
+      </div>
+
+      <div class="form-grid-2">
+        <div class="field">
+          <label class="field-label" for="initial_capacity_kwh">Initial design capacity (kWh)</label>
+          <input id="initial_capacity_kwh" name="initial_capacity_kwh" type="number" step="0.01" min="0.01"
+                 class="input fig" required
+                 value="{{ soh_result.initial_capacity_kwh if soh_result else '75.00' }}">
+        </div>
+        <div class="field">
+          <label class="field-label" for="current_capacity_kwh">Bench-tested capacity (kWh)</label>
+          <input id="current_capacity_kwh" name="current_capacity_kwh" type="number" step="0.01" min="0.01"
+                 class="input fig" required
+                 value="{{ soh_result.current_capacity_kwh if soh_result else '58.00' }}">
+        </div>
+      </div>
+
+      <div class="field">
+        <label class="field-label" for="cycle_count">Cycle count (optional)</label>
+        <input id="cycle_count" name="cycle_count" type="number" min="0" step="1" class="input fig"
+               value="{{ soh_result.cycle_count if soh_result else '' }}" placeholder="Keep existing">
+      </div>
+
+      <button type="submit" name="action" value="both" class="btn btn--ink full-w" style="margin-top:var(--space-xs);">
+        <span class="icon-box"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="m12 14 4-4"/><path d="M3.34 19a10 10 0 1 1 17.32 0"/></svg></span>
+        <span>Run SoH grading &amp; ROP scan</span>
+      </button>
+
+      <div class="form-grid-2">
+        <button type="submit" name="action" value="grade" class="btn btn--card full-w">
+          <span>Grade pack only</span>
+        </button>
+        <button type="submit" name="action" value="rop_scan" class="btn btn--card full-w" formnovalidate>
+          <span>Run ROP scan only</span>
+        </button>
+      </div>
+    </form>
+  </section>
+
+  <div style="display:flex;flex-direction:column;gap:var(--space-lg);">
+    {% if soh_result %}
+    <section class="sheet">
+      <div class="band-head">
+        <div>
+          <h2 class="band-title">Calibrated State-of-Health cell meter</h2>
+          <div class="fig band-meta">
+            <code>{{ soh_result.battery_serial_no }}</code> &middot;
+            SoH = ({{ "%.2f"|format(soh_result.current_capacity_kwh|float) }} / {{ "%.2f"|format(soh_result.initial_capacity_kwh|float) }}) &times; 100 = {{ "%.2f"|format(soh_result.soh_pct|float) }}%
+          </div>
+        </div>
+        {% if soh_result.grade_status == 'Grade A' %}
+        <span class="badge badge--ok">Grade A, Swap-Ready ({{ soh_result.pack_status.replace('_', ' ') }})</span>
+        {% elif soh_result.grade_status == 'Grade B' %}
+        <span class="badge badge--warn">Grade B, Second-life BESS ({{ soh_result.pack_status.replace('_', ' ') }})</span>
+        {% else %}
+        <span class="badge badge--err">Grade C, Scrap Quarantine ({{ soh_result.pack_status.replace('_', ' ') }})</span>
+        {% endif %}
+      </div>
+
+      <div style="display:flex;align-items:baseline;justify-content:space-between;margin-bottom:var(--space-xs);gap:var(--space-sm);flex-wrap:wrap;">
+        <div class="fig" style="font-size:var(--text-3xl);font-weight:600;letter-spacing:-0.02em;">{{ "%.2f"|format(soh_result.soh_pct|float) }}%</div>
+        <div class="cell-sub">
+          {% if soh_result.warehouse_held_guard_applied %}
+            Warehouse-held guard active: Pack status preserved as <strong>{{ soh_result.pack_status }}</strong>.
+          {% elif soh_result.auto_quarantined %}
+            Auto-quarantined (&lt;70% SoH) and logged to immutable Audit Log.
+          {% elif soh_result.grade_status == 'Grade A' %}
+            Swap-ready prime traction stock (&ge;85.00% SoH).
+          {% elif soh_result.grade_status == 'Grade B' %}
+            Suitable for stationary solar storage / refurbishing (70.00&ndash;84.99%).
+          {% else %}
+            Below 70.00% threshold: scheduled for HazMat scrap quarantine.
+          {% endif %}
+        </div>
+      </div>
+
+      <div class="soh-scale">
+        <div class="soh-zones" style="grid-template-columns: 70fr 15fr 15fr;">
+          <div class="zone-c"></div>
+          <div class="zone-b"></div>
+          <div class="zone-a"></div>
+        </div>
+        <div class="soh-needle" style="left: {{ soh_result.soh_pct }}%;"></div>
+        <div class="soh-labels">
+          <span>0% Grade C (&lt;70% scrap)</span>
+          <span>70% Grade B (70 to 84.99%)</span>
+          <span>85% Grade A (&ge;85%)</span>
+          <span>100%</span>
+        </div>
+      </div>
+    </section>
+    {% endif %}
+
+    <section class="sheet">
+      <div class="band-head">
+        <div>
+          <h2 class="band-title">Safety stock Reorder Point (ROP) evaluation</h2>
+          <div class="band-meta">ROP = ceil(Daily Burn Rate &times; Lead Time) + Safety Stock</div>
+        </div>
+        {% set low_count = rop_rows|selectattr('triggered')|list|length %}
+        {% if low_count > 0 %}
+        <span class="badge badge--err">{{ low_count }} SKU(s) at or below ROP</span>
+        {% else %}
+        <span class="badge badge--ok">All SKUs above ROP</span>
+        {% endif %}
+      </div>
+
+      {% if warnings %}
+      <div class="flash-banner flash-banner--error" style="margin-bottom:var(--space-sm);">
+        {% for w in warnings %}
+        <div>{{ w }}</div>
+        {% endfor %}
+      </div>
+      {% endif %}
+
+      {% if created_pos %}
+      <div class="flash-banner flash-banner--ok" style="margin-bottom:var(--space-sm);">
+        <strong>Auto-generated Draft Purchase Orders:</strong>
+        {% for po in created_pos %}
+        <div>
+          <a href="{{ url_for('m1.procurement', status='Draft') }}" style="font-weight:600;text-decoration:underline;">{{ po.po_id }}</a>
+          &rarr; {{ po.vendor_id }} ({{ po.company_name }}) &middot;
+          <span class="fig">RM {{ "{:,.2f}".format(po.total_amount|float) }}</span>
+        </div>
+        {% endfor %}
+      </div>
+      {% endif %}
+
+      <div class="table-wrap">
+      <table class="data-tbl">
+        <thead>
+          <tr>
+            <th>Part</th>
+            <th class="right">Stock</th>
+            <th class="right">Pipeline</th>
+            <th class="right">Effective</th>
+            <th class="right">ROP</th>
+            <th>Vendor</th>
+            <th>Status</th>
+            <th class="right">Order qty</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for r in rop_rows %}
+          <tr>
+            <td>
+              <code>{{ r.part_id }}</code>
+              <div class="cell-sub">{{ r.part_sku }}</div>
+            </td>
+            <td class="right fig">{{ r.stock_qty }}</td>
+            <td class="right fig">{{ r.pipeline_qty }}</td>
+            <td class="right fig" style="font-weight:600;">{{ r.effective_stock }}</td>
+            <td class="right fig">{{ r.computed_rop }}</td>
+            <td>
+              <span>{{ r.preferred_vendor_id }}</span>
+              <div class="cell-sub">{{ r.vendor_status }}</div>
+            </td>
+            <td>
+              {% if r.triggered %}
+              <span class="badge badge--err">Low Stock</span>
+              {% elif r.health_status == 'Low_Stock' %}
+              <span class="badge badge--warn">On Order (Low Stock)</span>
+              {% else %}
+              <span class="badge badge--ok">Serviceable</span>
+              {% endif %}
+            </td>
+            <td class="right fig">{{ r.recommended_order_qty if r.triggered else '—' }}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+      </div>
+    </section>
+  </div>
+</div>
+{% endblock %}

@@ -1,0 +1,148 @@
+{% extends "layout/base.html" %}
+{% block title %}Register customer &amp; EV vehicle, VoltFleet{% endblock %}
+{% block page_title %}Register customer &amp; EV vehicle{% endblock %}
+{% block page_subtitle %}Client onboarding with 17-char VIN &amp; +15,000 km interval{% endblock %}
+
+{% block topbar_actions %}
+<a href="{{ url_for('m5.fleet') }}" class="btn btn--card">Back to directory</a>
+{% endblock %}
+
+{% block content %}
+<form method="POST" action="{{ url_for('m5.register_submit') }}">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <div class="grid-2">
+    <section class="well form-stack">
+      <div class="band-head" style="margin-bottom:0;">
+        <div>
+          <h2 class="band-title">Customer account profile</h2>
+          <div class="band-meta">Link an existing customer or onboard a new retail/fleet account</div>
+        </div>
+        <span class="tag-code">Process 5.1</span>
+      </div>
+
+      <div class="field">
+        <label class="field-label" for="existing_customer_id">Existing customer (optional — leave blank to create new)</label>
+        <select id="existing_customer_id" name="existing_customer_id" class="input">
+          <option value="">-- Register new customer account --</option>
+          {% for c in active_customers %}
+          <option value="{{ c.customer_id }}">{{ c.customer_id }} — {{ c.owner_name }} ({{ c.customer_type.replace('_', ' ') }})</option>
+          {% endfor %}
+        </select>
+      </div>
+
+      <div class="field">
+        <label class="field-label" for="owner_name">Owner or fleet company name</label>
+        <input id="owner_name" type="text" name="owner_name" class="input" placeholder="Apex EV Logistics Sdn Bhd">
+      </div>
+
+      <div class="form-grid-2">
+        <div class="field">
+          <label class="field-label" for="customer_type">Customer type</label>
+          <select id="customer_type" name="customer_type" class="input">
+            <option value="Individual">Individual</option>
+            <option value="Corporate_Fleet">Corporate fleet</option>
+          </select>
+        </div>
+        <div class="field">
+          <div class="field-label">Account status</div>
+          <div class="input input--readonly">Active</div>
+        </div>
+      </div>
+
+      <div class="form-grid-2">
+        <div class="field">
+          <label class="field-label" for="phone">Contact phone</label>
+          <input id="phone" type="text" name="phone" class="input fig" placeholder="+603-5569-2210">
+        </div>
+        <div class="field">
+          <label class="field-label" for="email">Billing email</label>
+          <input id="email" type="email" name="email" class="input fig" placeholder="ops@apexev.com.my">
+        </div>
+      </div>
+
+      <div class="field">
+        <label class="field-label" for="address">Registered address</label>
+        <textarea id="address" name="address" class="textarea-box" rows="2" placeholder="Lot 88, Subang Hi-Tech Industrial Park, 47500 Subang Jaya"></textarea>
+      </div>
+    </section>
+
+    <section class="sheet form-stack">
+      <div class="band-head" style="margin-bottom:0;">
+        <div>
+          <h2 class="band-title">EV vehicle asset registration</h2>
+          <div class="band-meta">Strict 17-character ISO 3779 VIN &amp; +15,000 km service target</div>
+        </div>
+      </div>
+
+      <div class="form-grid-2">
+        <div class="field">
+          <label class="field-label" for="plate_no">JPJ license plate</label>
+          <input id="plate_no" type="text" name="plate_no" class="input fig" required placeholder="EV 9920 B">
+        </div>
+        <div class="field">
+          <label class="field-label" for="vin">17-character VIN (no I, O, Q)</label>
+          <input id="vin" type="text" name="vin" class="input fig" maxlength="17" required placeholder="LGXCE6CB0P0998877">
+        </div>
+      </div>
+
+      <div class="form-grid-3">
+        <div class="field">
+          <label class="field-label" for="vehicle_make">Make</label>
+          <input id="vehicle_make" type="text" name="vehicle_make" class="input" required placeholder="BYD">
+        </div>
+        <div class="field">
+          <label class="field-label" for="vehicle_model">Model</label>
+          <input id="vehicle_model" type="text" name="vehicle_model" class="input" required placeholder="Seal Performance">
+        </div>
+        <div class="field">
+          <label class="field-label" for="battery_capacity_kwh">Battery cap (kWh)</label>
+          <input id="battery_capacity_kwh" type="number" step="0.01" min="0.01" name="battery_capacity_kwh" class="input fig" required placeholder="82.50">
+        </div>
+      </div>
+
+      <div class="form-grid-3">
+        <div class="field">
+          <label class="field-label" for="registration_date">Registration date</label>
+          <input id="registration_date" type="date" name="registration_date" max="{{ today }}" value="{{ today }}" class="input fig" required>
+        </div>
+        <div class="field">
+          <label class="field-label" for="current_mileage_km">Current odometer (km)</label>
+          <input id="current_mileage_km" type="number" min="0" name="current_mileage_km" class="input fig" required placeholder="12000">
+        </div>
+        <div class="field">
+          <label class="field-label" for="next_service_mileage_km">Next service km (auto +15k)</label>
+          <input id="next_service_mileage_km" type="number" min="0" name="next_service_mileage_km" class="input fig" placeholder="Auto: +15,000 km">
+        </div>
+      </div>
+
+      <div class="form-grid-3">
+        <div class="field">
+          <label class="field-label" for="next_service_date">Next service date (auto +6m)</label>
+          <input id="next_service_date" type="date" name="next_service_date" value="{{ default_next_service_date }}" class="input fig">
+        </div>
+        <div class="field">
+          <label class="field-label" for="preferred_booking_date">Preferred booking (optional)</label>
+          <input id="preferred_booking_date" type="date" name="preferred_booking_date" min="{{ today }}" class="input fig">
+        </div>
+        <div class="field">
+          <label class="field-label" for="battery_serial_no">Mounted battery (optional)</label>
+          <select id="battery_serial_no" name="battery_serial_no" class="input fig">
+            <option value="">-- Unassigned --</option>
+            {% for b in available_batteries %}
+            <option value="{{ b.battery_serial_no }}">{{ b.battery_serial_no }} ({{ b.grade_status }})</option>
+            {% endfor %}
+          </select>
+        </div>
+      </div>
+
+      <div style="display:flex;justify-content:flex-end;gap:var(--space-xs);margin-top:var(--space-sm);">
+        <a href="{{ url_for('m5.fleet') }}" class="btn btn--card">Cancel</a>
+        <button type="submit" class="btn btn--ink">
+          <span class="icon-box"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg></span>
+          <span>Register customer &amp; EV asset</span>
+        </button>
+      </div>
+    </section>
+  </div>
+</form>
+{% endblock %}

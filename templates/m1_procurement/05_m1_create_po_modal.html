@@ -1,0 +1,171 @@
+{% extends "layout/base.html" %}
+{% block title %}{% if po %}Edit Draft {{ po.po_id }}{% else %}Create OEM purchase order{% endif %}, VoltFleet{% endblock %}
+{% block page_title %}{% if po %}Edit draft purchase order{% else %}Create OEM purchase order{% endif %}{% endblock %}
+{% block page_subtitle %}Process {% if po %}1.3 — Modify Draft PO Line Items{% else %}1.1 — Generate OEM Spare Parts / Battery Purchase Order{% endif %}{% endblock %}
+
+{% block topbar_actions %}
+<a href="{{ url_for('m1.procurement') }}" class="btn btn--card">Back to PO list</a>
+{% endblock %}
+
+{% block content %}
+<div class="sheet" style="max-width:960px;">
+  <div class="modal-head" style="padding-left:0;padding-right:0;padding-top:0;">
+    <div>
+      <h2 class="band-title">{% if po %}Edit Draft {{ po.po_id }}{% else %}Create OEM purchase order{% endif %}</h2>
+      <div class="fig cell-sub">{% if po %}Vendor: {{ po.company_name }} ({{ po.vendor_id }}){% else %}Auto-calculates Expected Delivery Date &amp; Total Amount{% endif %}</div>
+    </div>
+    {% if po %}
+    <span class="badge">{{ po.po_status }}</span>
+    {% endif %}
+  </div>
+
+  <form method="POST" action="{% if po %}{{ url_for('m1.update_draft_po_route', po_id=po.po_id) }}{% else %}{{ url_for('m1.create_po') }}{% endif %}">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <div class="modal-body" style="padding-left:0;padding-right:0;">
+      <div class="form-grid-3">
+        <div class="field col-span-2">
+          <label class="field-label" for="po-vendor">OEM vendor</label>
+          {% if po %}
+          <div class="input input--readonly">
+            <span>{{ po.vendor_id }} {{ po.company_name }}</span>
+            <span class="badge {% if po.vendor_status == 'Approved' %}badge--ok{% else %}badge--err{% endif %}">{{ po.vendor_status }}</span>
+          </div>
+          <input type="hidden" name="vendor_id" value="{{ po.vendor_id }}">
+          {% else %}
+          <select id="po-vendor" name="vendor_id" class="input" required>
+            {% for v in vendors %}
+            <option value="{{ v.vendor_id }}" {% if v.vendor_status != 'Approved' %}disabled{% endif %}>{{ v.vendor_id }} — {{ v.company_name }} ({{ v.vendor_status }}, {{ v.lead_time_days }}d lead)</option>
+            {% endfor %}
+          </select>
+          {% endif %}
+        </div>
+        <div class="field">
+          <label class="field-label" for="po-order-date">Order date</label>
+          <input id="po-order-date" type="date" name="order_date" value="{{ po.order_date if po else today }}" class="input fig" {% if po %}readonly{% endif %} required>
+        </div>
+      </div>
+
+      <div class="band-head" style="margin-top:var(--space-sm);">
+        <h3 class="band-title" style="font-size:var(--text-md);">PO line items</h3>
+        <button type="button" class="btn btn--card btn--sm" onclick="addLineItemRow()">+ Add line item</button>
+      </div>
+
+      <div class="table-wrap">
+      <table class="data-tbl" id="po-lines-table">
+        <thead>
+          <tr>
+            <th>Catalog part</th>
+            <th class="right">Ordered qty</th>
+            <th class="right">Agreed unit price (RM)</th>
+            <th class="right">Action</th>
+          </tr>
+        </thead>
+        <tbody id="po-lines-body">
+          {% if po and po.line_items %}
+            {% for li in po.line_items %}
+            <tr class="po-line-row">
+              <td>
+                <select name="part_id" class="input input--sm po-part-select" required>
+                  {% set part_ids = parts | map(attribute='part_id') | list %}
+                  {% if li.part_id and li.part_id not in part_ids %}
+                  <option value="{{ li.part_id }}" data-cost="{{ '%.2f'|format(li.unit_cost) }}" selected>{{ li.part_id }} — {{ li.part_name }} ({{ li.nominal_voltage_v }}V, RM {{ '%.2f'|format(li.unit_cost) }}, {{ li.health_status or 'Unavailable' }})</option>
+                  {% endif %}
+                  {% for p in parts %}
+                  <option value="{{ p.part_id }}" data-cost="{{ '%.2f'|format(p.unit_cost) }}" {% if p.part_id == li.part_id %}selected{% endif %}>{{ p.part_id }} — {{ p.part_name }} ({{ p.nominal_voltage_v }}V, RM {{ '%.2f'|format(p.unit_cost) }})</option>
+                  {% endfor %}
+                </select>
+              </td>
+              <td class="right"><input type="number" name="ordered_qty" min="1" value="{{ li.ordered_qty }}" class="input input--sm fig right" style="width:100px;" required></td>
+              <td class="right"><input type="number" name="agreed_unit_price" step="0.01" min="0.01" value="{{ li.agreed_unit_price }}" class="input input--sm fig right" style="width:140px;" required></td>
+              <td class="right"><button type="button" class="btn btn--quiet btn--sm" onclick="removeLineItemRow(this)">Remove</button></td>
+            </tr>
+            {% endfor %}
+          {% else %}
+            <tr class="po-line-row">
+              <td>
+                <select name="part_id" class="input input--sm po-part-select" required>
+                  {% for p in parts %}
+                  <option value="{{ p.part_id }}" data-cost="{{ '%.2f'|format(p.unit_cost) }}">{{ p.part_id }} — {{ p.part_name }} ({{ p.nominal_voltage_v }}V, RM {{ '%.2f'|format(p.unit_cost) }})</option>
+                  {% endfor %}
+                </select>
+              </td>
+              <td class="right"><input type="number" name="ordered_qty" min="1" value="1" class="input input--sm fig right" style="width:100px;" required></td>
+              <td class="right"><input type="number" name="agreed_unit_price" step="0.01" min="0.01" value="{{ '%.2f'|format(parts[0].unit_cost) if parts else '100.00' }}" class="input input--sm fig right" style="width:140px;" required></td>
+              <td class="right"><button type="button" class="btn btn--quiet btn--sm" onclick="removeLineItemRow(this)">Remove</button></td>
+            </tr>
+          {% endif %}
+        </tbody>
+      </table>
+      </div>
+
+      <div class="field" style="margin-top:var(--space-sm);">
+        <label class="field-label" for="po-remarks">Procurement remarks</label>
+        <input id="po-remarks" type="text" name="po_remarks" value="{{ po.po_remarks if po and po.po_remarks else '' }}" class="input" placeholder="Optional procurement notes">
+      </div>
+    </div>
+
+    <div class="modal-foot" style="padding-left:0;padding-right:0;padding-bottom:0;">
+      <div>
+        <div class="cell-sub">{% if po %}Updated order total{% else %}Estimated order total (delivery date computed on save){% endif %}</div>
+        <div id="po-total-preview" class="fig" style="font-size:var(--text-lg);font-weight:600;">RM {{ "{:,.2f}".format(po.total_amount) if po else "0.00" }}</div>
+      </div>
+      <div style="display:flex;gap:var(--space-xs);">
+        <button type="submit" name="po_status" value="Draft" class="btn btn--card">Save as draft</button>
+        <button type="submit" name="po_status" value="Submitted" class="btn btn--ink">Submit purchase order</button>
+      </div>
+    </div>
+  </form>
+</div>
+
+<script>
+function syncRowUnitCost(selectEl) {
+  const row = selectEl.closest('tr');
+  if (!row) return;
+  const opt = selectEl.options[selectEl.selectedIndex];
+  const priceInput = row.querySelector('input[name="agreed_unit_price"]');
+  if (opt && opt.dataset.cost && priceInput) {
+    priceInput.value = opt.dataset.cost;
+  }
+}
+
+function updatePoTotal() {
+  let total = 0;
+  document.querySelectorAll('#po-lines-body .po-line-row').forEach(function (row) {
+    const qty = parseFloat((row.querySelector('input[name="ordered_qty"]') || {}).value) || 0;
+    const price = parseFloat((row.querySelector('input[name="agreed_unit_price"]') || {}).value) || 0;
+    if (qty > 0 && price > 0) total += qty * price;
+  });
+  const el = document.getElementById('po-total-preview');
+  if (el) el.textContent = 'RM ' + total.toLocaleString('en-MY', {minimumFractionDigits: 2, maximumFractionDigits: 2});
+}
+
+document.getElementById('po-lines-body').addEventListener('change', function (e) {
+  if (e.target && e.target.matches('select[name="part_id"]')) {
+    syncRowUnitCost(e.target);
+  }
+  updatePoTotal();
+});
+document.getElementById('po-lines-body').addEventListener('input', updatePoTotal);
+
+function addLineItemRow() {
+  const tbody = document.getElementById('po-lines-body');
+  const first = tbody.querySelector('.po-line-row');
+  if (!first) return;
+  const clone = first.cloneNode(true);
+  const qtyInput = clone.querySelector('input[name="ordered_qty"]');
+  if (qtyInput) qtyInput.value = '1';
+  const selectEl = clone.querySelector('select[name="part_id"]');
+  if (selectEl) syncRowUnitCost(selectEl);
+  tbody.appendChild(clone);
+  updatePoTotal();
+}
+function removeLineItemRow(btn) {
+  const tbody = document.getElementById('po-lines-body');
+  if (tbody.querySelectorAll('.po-line-row').length > 1) {
+    btn.closest('tr').remove();
+    updatePoTotal();
+  }
+}
+updatePoTotal();
+</script>
+{% endblock %}

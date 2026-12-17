@@ -1,0 +1,66 @@
+{% extends "layout/base.html" %}
+{% block title %}Audit Log, VoltFleet{% endblock %}
+{% block page_title %}System Audit Log{% endblock %}
+{% block page_subtitle %}NFR-2 immutable compliance trail{% endblock %}
+
+{% block content %}
+<section class="sheet">
+  <div class="band-head">
+    <div>
+      <h2 class="band-title">Recent Audit Events</h2>
+      <div class="band-meta">Administrator-only view</div>
+    </div>
+    <span class="badge badge--ok">{{ entries|length }} entries</span>
+  </div>
+
+  <form method="GET" action="{{ url_for('admin.audit_log') }}" style="display:flex;gap:var(--space-sm);flex-wrap:wrap;margin-bottom:var(--space-md);">
+    <input name="module_code" type="text" class="input fig" placeholder="Module (e.g. ADMIN, M2)" value="{{ filters.module_code if filters else '' }}" style="max-width:180px;height:var(--size-control-sm);">
+    <input name="action_type" type="text" class="input fig" placeholder="Action (e.g. STAFF_CREATE)" value="{{ filters.action_type if filters else '' }}" style="max-width:220px;height:var(--size-control-sm);">
+    <input name="staff_id" type="text" class="input fig" placeholder="Staff ID (e.g. STF-000)" value="{{ filters.staff_id if filters else '' }}" style="max-width:170px;height:var(--size-control-sm);">
+    <button type="submit" class="btn btn--card" style="height:var(--size-control-sm);">Filter</button>
+    <a href="{{ url_for('admin.audit_log') }}" class="btn btn--ghost" style="height:var(--size-control-sm);">Clear</a>
+  </form>
+
+  <div class="table-wrap">
+  <table class="data-tbl data-tbl--wrap">
+    <thead>
+      <tr>
+        <th>Timestamp</th>
+        <th>Staff</th>
+        <th>Module</th>
+        <th>Action</th>
+        <th>Entity</th>
+        <th>Old Value</th>
+        <th>New Value</th>
+        <th>Remarks</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for entry in entries %}
+      <tr>
+        <td class="fig nowrap">{{ entry.created_at.strftime('%Y-%m-%d %H:%M:%S') }}</td>
+        <td>
+          <div class="cell-stack">
+            <span class="fig">{{ entry.staff_id }}</span>
+            {% if entry.full_name %}
+            <span class="cell-sub">{{ entry.full_name }}</span>
+            {% endif %}
+          </div>
+        </td>
+        <td><span class="tag-code">{{ entry.module_code }}</span></td>
+        <td class="fig">{{ entry.action_type }}</td>
+        <td class="fig">{{ entry.entity_type }} ({{ entry.entity_id }})</td>
+        <td class="fig">{{ entry.old_value or '—' }}</td>
+        <td class="fig">{{ entry.new_value or '—' }}</td>
+        <td>{{ entry.remarks or '—' }}</td>
+      </tr>
+      {% else %}
+      <tr>
+        <td colspan="8" class="text-muted">No audit log entries recorded yet.</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  </div>
+</section>
+{% endblock %}

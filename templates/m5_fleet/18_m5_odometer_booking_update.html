@@ -1,0 +1,123 @@
+{% extends "layout/base.html" %}
+{% block title %}Odometer log &amp; booking reschedule, VoltFleet{% endblock %}
+{% block page_title %}Odometer log &amp; booking reschedule{% endblock %}
+{% block page_subtitle %}Anti-rollback protection &amp; 15,000 km interval update{% endblock %}
+
+{% block topbar_actions %}
+<a href="{{ url_for('m5.fleet') }}" class="btn btn--card">Back to directory</a>
+{% endblock %}
+
+{% block content %}
+<div class="grid-5-7">
+  <section class="well">
+    <div class="band-head">
+      <div>
+        <h2 class="band-title">Selected vehicle baseline</h2>
+        <div class="band-meta">{{ vehicle.vehicle_id }} — {{ vehicle.owner_name }}</div>
+      </div>
+      <span class="tag-code">{{ vehicle.plate_no }}</span>
+    </div>
+    <div class="kv-list">
+      <div class="kv-row"><span class="text-ink-2">Model</span><span style="font-weight:500;">{{ vehicle.vehicle_make }} {{ vehicle.vehicle_model }}</span></div>
+      <div class="kv-row"><span class="text-ink-2">17-char VIN</span><span class="fig">{{ vehicle.vin }}</span></div>
+      <div class="kv-row"><span class="text-ink-2">Recorded odometer</span><span class="fig" style="font-weight:500;">{{ "{:,}".format(vehicle.current_mileage_km) }} km</span></div>
+      <div class="kv-row"><span class="text-ink-2">Current next service</span><span class="fig">{{ "{:,}".format(vehicle.next_service_mileage_km) }} km ({{ vehicle.next_service_date }})</span></div>
+      <div class="kv-row"><span class="text-ink-2">Mounted battery</span><span class="fig">{{ vehicle.battery_serial_no or 'Unassigned' }}</span></div>
+      <div class="kv-row"><span class="text-ink-2">Vehicle status</span><span>{{ vehicle.vehicle_status }} ({{ vehicle.interval_status }})</span></div>
+    </div>
+    {% if vehicle.vehicle_status not in ('Sold', 'Decommissioned') %}
+    <div style="display:flex;gap:var(--space-xs);margin-top:var(--space-md);padding-top:var(--space-sm);border-top:var(--rule-hair) solid var(--color-rule);">
+      <form method="POST" action="{{ url_for('m5.vehicle_status_submit', vehicle_id=vehicle.vehicle_id) }}" style="display:inline;">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <input type="hidden" name="target_status" value="Sold">
+        <button type="submit" class="btn btn--quiet btn--sm">Mark sold</button>
+      </form>
+      <form method="POST" action="{{ url_for('m5.vehicle_status_submit', vehicle_id=vehicle.vehicle_id) }}" style="display:inline;">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <input type="hidden" name="target_status" value="Decommissioned">
+        <button type="submit" class="btn btn--danger btn--sm">Decommission</button>
+      </form>
+    </div>
+    {% endif %}
+  </section>
+
+  {% set is_locked = vehicle.vehicle_status in ('Sold', 'Decommissioned') %}
+  <section class="sheet form-stack">
+    <div class="band-head" style="margin-bottom:0;">
+      <div>
+        <h2 class="band-title">Odometer intake &amp; booking reschedule</h2>
+        <div class="band-meta">Must be greater than or equal to {{ "{:,}".format(vehicle.current_mileage_km) }} km</div>
+      </div>
+      {% if is_locked %}<span class="badge badge--err">Locked ({{ vehicle.vehicle_status }})</span>{% endif %}
+    </div>
+
+    <form method="POST" action="{{ url_for('m5.vehicle_update_submit', vehicle_id=vehicle.vehicle_id) }}" class="form-stack">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <div class="form-grid-2">
+        <div class="field">
+          <label class="field-label" for="new_mileage_km">New odometer reading (km)</label>
+          <input id="new_mileage_km" type="number" name="new_mileage_km" value="{{ vehicle.current_mileage_km }}" min="0" class="input fig" required {% if is_locked %}disabled{% endif %}>
+        </div>
+        <div class="field">
+          <label class="field-label" for="next_service_mileage_km">Next service mileage (km)</label>
+          <input id="next_service_mileage_km" type="number" name="next_service_mileage_km" value="{{ vehicle.next_service_mileage_km }}" min="0" class="input fig" {% if is_locked %}disabled{% endif %}>
+        </div>
+      </div>
+
+      <div class="form-grid-2">
+        <div class="field">
+          <label class="field-label" for="preferred_booking_date">Preferred booking date</label>
+          <input id="preferred_booking_date" type="date" name="preferred_booking_date" value="{{ vehicle.preferred_booking_date or '' }}" class="input fig" {% if vehicle.vehicle_status == 'In_Workshop' %}readonly{% endif %} {% if is_locked %}disabled{% endif %}>
+        </div>
+        <div class="field">
+          <label class="field-label" for="next_service_date">Next service date</label>
+          <input id="next_service_date" type="date" name="next_service_date" value="{{ vehicle.next_service_date }}" class="input fig" {% if is_locked %}disabled{% endif %}>
+        </div>
+      </div>
+
+      <div class="field">
+        <label class="field-label" for="battery_serial_no">Mounted battery pack (Grade A In_Stock)</label>
+        <select id="battery_serial_no" name="battery_serial_no" class="input fig" {% if is_locked or vehicle.vehicle_status == 'In_Workshop' %}disabled{% endif %}>
+          {% if vehicle.battery_serial_no %}
+          <option value="{{ vehicle.battery_serial_no }}" selected>{{ vehicle.battery_serial_no }} (Currently mounted)</option>
+          {% endif %}
+          <option value="" {% if not vehicle.battery_serial_no %}selected{% endif %}>-- Unassigned --</option>
+          {% for b in available_batteries %}
+          <option value="{{ b.battery_serial_no }}">{{ b.battery_serial_no }} ({{ b.grade_status }}, SoH {{ b.soh_pct }}%)</option>
+          {% endfor %}
+        </select>
+      </div>
+
+      <div class="form-grid-2">
+        <div class="field">
+          <label class="field-label" for="owner_name">Owner / fleet name</label>
+          <input id="owner_name" type="text" name="owner_name" value="{{ vehicle.owner_name }}" class="input" required {% if is_locked %}disabled{% endif %}>
+        </div>
+        <div class="field">
+          <label class="field-label" for="phone">Contact phone</label>
+          <input id="phone" type="text" name="phone" value="{{ vehicle.phone }}" class="input fig" required {% if is_locked %}disabled{% endif %}>
+        </div>
+      </div>
+
+      <div class="form-grid-2">
+        <div class="field">
+          <label class="field-label" for="email">Billing email</label>
+          <input id="email" type="email" name="email" value="{{ vehicle.email }}" class="input fig" required {% if is_locked %}disabled{% endif %}>
+        </div>
+        <div class="field">
+          <label class="field-label" for="address">Billing address</label>
+          <input id="address" type="text" name="address" value="{{ vehicle.address }}" class="input" required {% if is_locked %}disabled{% endif %}>
+        </div>
+      </div>
+
+      <div style="display:flex;justify-content:flex-end;gap:var(--space-xs);margin-top:var(--space-xs);">
+        <a href="{{ url_for('m5.fleet') }}" class="btn btn--card">Cancel</a>
+        <button type="submit" class="btn btn--ink" {% if is_locked %}disabled{% endif %}>
+          <span class="icon-box"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg></span>
+          <span>Save odometer &amp; booking</span>
+        </button>
+      </div>
+    </form>
+  </section>
+</div>
+{% endblock %}

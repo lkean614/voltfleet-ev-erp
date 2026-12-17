@@ -1,0 +1,195 @@
+{% extends "layout/base.html" %}
+{% block title %}Service packages &amp; BOM menu, VoltFleet{% endblock %}
+{% block page_title %}Service packages &amp; BOM menu{% endblock %}
+{% block page_subtitle %}Diagnostic protocols &amp; safety tiers{% endblock %}
+
+{% block topbar_actions %}
+<form method="GET" action="{{ url_for('m3.packages') }}" style="display:flex;gap:var(--space-xs);align-items:center;">
+  <input type="hidden" name="category" value="{{ filters.category }}">
+  <input type="hidden" name="hazard_class" value="{{ filters.hazard_class }}">
+  <input type="hidden" name="required_cert_level" value="{{ filters.required_cert_level }}">
+  <input type="hidden" name="package_status" value="{{ filters.package_status }}">
+  <input type="hidden" name="max_labor_hours" value="{{ filters.max_labor_hours }}">
+  <input type="text" name="q" value="{{ filters.q }}" placeholder="Search package ID, name..." class="input input--sm" style="width:200px;" aria-label="Search packages">
+  <button type="submit" class="btn btn--card btn--sm">Search</button>
+</form>
+<a href="{{ url_for('m3.bom_readiness') }}" class="btn btn--card">
+  <span class="icon-box"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="m7.5 4.27 9 5.15"/><path d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z"/><path d="m3.3 7 8.7 5 8.7-5"/><path d="M12 22V12"/></svg></span>
+  <span>BOM readiness</span>
+</a>
+{% if can_write %}
+<a href="{{ url_for('m3.new_package_form') }}" class="btn btn--ink">
+  <span class="icon-box"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg></span>
+  <span>New service package</span>
+</a>
+{% endif %}
+{% endblock %}
+
+{% block content %}
+<form method="GET" action="{{ url_for('m3.packages') }}" class="filter-bar" style="flex-wrap:wrap;gap:var(--space-xs);">
+  <input type="hidden" name="q" value="{{ filters.q }}">
+  <div class="filter-controls" style="flex-wrap:wrap;">
+    <select name="category" class="input input--sm" style="width:175px;" aria-label="Category">
+      <option value="All">Category: All packages</option>
+      {% for cat in categories %}
+      <option value="{{ cat }}" {% if filters.category == cat %}selected{% endif %}>{{ cat }}</option>
+      {% endfor %}
+    </select>
+    <select name="hazard_class" class="input input--sm" style="width:165px;" aria-label="Hazard class">
+      <option value="All">Hazard: All classes</option>
+      {% for hc in hazard_classes %}
+      <option value="{{ hc }}" {% if filters.hazard_class == hc %}selected{% endif %}>{{ hc.replace('_', ' ') }}</option>
+      {% endfor %}
+    </select>
+    <select name="required_cert_level" class="input input--sm" style="width:130px;" aria-label="Required certification level">
+      <option value="All">Cert: All</option>
+      {% for lvl in cert_levels %}
+      <option value="{{ lvl }}" {% if filters.required_cert_level == lvl|string %}selected{% endif %}>Level {{ lvl }}</option>
+      {% endfor %}
+    </select>
+    <select name="package_status" class="input input--sm" style="width:135px;" aria-label="Package status">
+      <option value="All">Status: All</option>
+      {% for st in package_statuses %}
+      <option value="{{ st }}" {% if filters.package_status == st %}selected{% endif %}>{{ st }}</option>
+      {% endfor %}
+    </select>
+    <input type="number" step="0.5" name="max_labor_hours" value="{{ filters.max_labor_hours }}" placeholder="Max hrs..." class="input input--sm fig" style="width:105px;" aria-label="Maximum labor hours">
+    <button type="submit" class="btn btn--card btn--sm">Filter</button>
+    <a href="{{ url_for('m3.packages') }}" class="btn btn--quiet btn--sm">Reset</a>
+  </div>
+  <div class="band-meta">{{ packages|length }} service package{{ '' if packages|length == 1 else 's' }}</div>
+</form>
+
+<div class="grid-5-7">
+  <section class="sheet form-stack">
+    {% if selected_pkg %}
+    <div class="band-head" style="margin-bottom:0;">
+      <div style="display:flex;gap:var(--space-xs);align-items:center;flex-wrap:wrap;">
+        <span class="tag-code">{{ selected_pkg.servicepkg_id }}</span>
+        <span class="badge {% if selected_pkg.hazard_class == 'Class_3_HV_Live' %}badge--err{% elif selected_pkg.hazard_class == 'Class_2_Low_Voltage' %}badge--warn{% endif %}">
+          {{ selected_pkg.hazard_class.replace('_', ' ') }}, Cert L{{ selected_pkg.required_cert_level }}
+        </span>
+      </div>
+      {% if selected_pkg.active_workorders %}
+      <span class="badge badge--warn">Active WO lock</span>
+      {% else %}
+      <span class="badge {% if selected_pkg.package_status == 'Active' %}badge--ok{% endif %}">{{ selected_pkg.package_status }}</span>
+      {% endif %}
+    </div>
+    <h2 class="band-title" style="font-size:var(--text-lg);">{{ selected_pkg.package_name }}</h2>
+    <p class="text-ink-2">{{ selected_pkg.package_description }}</p>
+    <div class="kv-list" style="border-top:var(--rule-hair) solid var(--color-rule);">
+      <div class="kv-row">
+        <span class="text-ink-2">Base labor price</span>
+        <span class="fig" style="font-size:var(--text-lg);font-weight:600;">RM {{ "{:,.2f}".format(selected_pkg.base_price) }}</span>
+      </div>
+      <div class="kv-row">
+        <span class="text-ink-2">Estimated labor</span>
+        <span class="fig">{{ "%.2f"|format(selected_pkg.estimated_labor_hours) }} hrs at RM {{ "{:,.2f}".format(selected_pkg.labor_rate_per_hour) }}/hr</span>
+      </div>
+      <div class="kv-row">
+        <span class="text-ink-2">Est. BOM parts cost</span>
+        <span class="fig">RM {{ "{:,.2f}".format(selected_pkg.bom_parts_cost) }}</span>
+      </div>
+      <div class="kv-row">
+        <span class="text-ink-2">Bill of materials</span>
+        <div style="display:flex;gap:var(--space-2xs);flex-wrap:wrap;justify-content:flex-end;">
+          {% if selected_pkg.bom_items %}
+            {% for b in selected_pkg.bom_items %}
+            <span class="badge {% if b.readiness_status in ('Shortage', 'Quarantined', 'Discontinued') %}badge--err{% elif b.readiness_status == 'Below_ROP' %}badge--warn{% else %}badge--ok{% endif %}">
+              {{ b.part_id }} x {{ b.required_qty }} ({% if b.readiness_status in ('Quarantined', 'Discontinued') %}{{ b.readiness_status }}{% else %}{{ b.stock_qty }} in stock{% endif %})
+            </span>
+            {% endfor %}
+          {% else %}
+            <span class="badge">No BOM parts attached</span>
+          {% endif %}
+        </div>
+      </div>
+    </div>
+    <div style="display:flex;gap:var(--space-xs);margin-top:var(--space-xs);flex-wrap:wrap;">
+      <a href="{{ url_for('m3.bom_readiness', servicepkg_id=selected_pkg.servicepkg_id) }}" class="btn btn--card">Inspect BOM readiness</a>
+      {% if can_write %}
+        {% if selected_pkg.active_workorders %}
+        <button type="button" class="btn btn--card" disabled title="Locked while active Work Order(s) are in progress">Edit locked (Active WO)</button>
+        {% else %}
+        <a href="{{ url_for('m3.edit_package_form', servicepkg_id=selected_pkg.servicepkg_id) }}" class="btn btn--ink">Edit package &amp; BOM</a>
+        {% endif %}
+      {% endif %}
+    </div>
+    {% else %}
+    <div class="band-head" style="margin-bottom:0;">
+      <h2 class="band-title">No service packages found</h2>
+    </div>
+    <p class="text-ink-2">Adjust your filter criteria or create a new standardized service package.</p>
+    {% endif %}
+  </section>
+
+  <section>
+    <div class="band-head">
+      <h2 class="band-title">Standardized service menu</h2>
+    </div>
+    <div class="table-wrap">
+    <table class="data-tbl">
+      <thead>
+        <tr>
+          <th>Package</th>
+          <th>Hazard tier</th>
+          <th>BOM part</th>
+          <th class="right">Labor</th>
+          <th class="right">Action</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for pkg in packages %}
+        <tr class="{% if selected_pkg and pkg.servicepkg_id == selected_pkg.servicepkg_id %}row-selected{% endif %}">
+          <td>
+            <div style="font-weight:500;">
+              <a href="{{ url_for('m3.packages', selected=pkg.servicepkg_id, category=filters.category, hazard_class=filters.hazard_class, required_cert_level=filters.required_cert_level, package_status=filters.package_status, max_labor_hours=filters.max_labor_hours, q=filters.q) }}" style="color:inherit;text-decoration:none;">
+                {{ pkg.servicepkg_id }} {{ pkg.package_name }}
+              </a>
+            </div>
+            <div class="cell-sub">{{ "%.2f"|format(pkg.estimated_labor_hours) }} hrs at RM {{ "{:,.2f}".format(pkg.labor_rate_per_hour) }}/hr &middot; {{ pkg.category }}</div>
+          </td>
+          <td>
+            <span class="badge {% if pkg.hazard_class == 'Class_3_HV_Live' %}badge--err{% elif pkg.hazard_class == 'Class_2_Low_Voltage' %}badge--warn{% endif %}">
+              {{ pkg.hazard_class.split('_')[0] }} {{ pkg.hazard_class.split('_')[1] }}, Cert L{{ pkg.required_cert_level }}
+            </span>
+          </td>
+          <td>
+            {% if pkg.bom_items %}
+              {% for b in pkg.bom_items %}
+              <span class="badge {% if b.readiness_status in ('Shortage', 'Quarantined', 'Discontinued') %}badge--err{% elif b.readiness_status == 'Below_ROP' %}badge--warn{% else %}badge--ok{% endif %}">
+                {{ b.part_id }} x {{ b.required_qty }}
+              </span>
+              {% endfor %}
+            {% else %}
+              <span class="badge">No BOM required</span>
+            {% endif %}
+          </td>
+          <td class="right fig nowrap">RM {{ "{:,.2f}".format(pkg.base_price) }}</td>
+          <td class="right nowrap">
+            {% if pkg.active_workorders %}
+              <span class="badge badge--warn">Active {{ pkg.active_workorders[0].workorder_id }}</span>
+            {% elif pkg.package_status == 'Archived' %}
+              <span class="badge">Archived</span>
+            {% elif can_write %}
+              <form method="POST" action="{{ url_for('m3.archive_package', servicepkg_id=pkg.servicepkg_id) }}" style="display:inline;">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                <button type="submit" class="btn btn--quiet btn--sm">Archive</button>
+              </form>
+            {% else %}
+              <span class="badge badge--ok">{{ pkg.package_status }}</span>
+            {% endif %}
+          </td>
+        </tr>
+        {% else %}
+        <tr>
+          <td colspan="5" class="text-ink-2">No service packages match the selected filters.</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    </div>
+  </section>
+</div>
+{% endblock %}

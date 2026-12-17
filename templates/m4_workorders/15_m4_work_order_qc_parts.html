@@ -1,0 +1,178 @@
+{% extends "layout/base.html" %}
+{% block title %}{{ wo.workorder_id }} execution &amp; QC sign-off, VoltFleet{% endblock %}
+{% block page_title %}Work order execution &amp; QC sign-off{% endblock %}
+{% block page_subtitle %}Stage tracking, stock deduction &amp; HV QC gate{% endblock %}
+
+{% block topbar_actions %}
+<a href="{{ url_for('m4.schedule') }}" class="btn btn--card"><span>Back to schedule</span></a>
+{% if can_dispatch and wo.work_status == 'Booked' %}
+<form method="POST" action="{{ url_for('m4.cancel_wo', workorder_id=wo.workorder_id) }}" style="margin:0;">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <button type="submit" class="btn btn--danger">Cancel appointment</button>
+</form>
+{% endif %}
+{% endblock %}
+
+{% block content %}
+<section class="sheet">
+  <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:var(--space-md);flex-wrap:wrap;gap:var(--space-sm);">
+    <div>
+      <div style="display:flex;align-items:center;gap:var(--space-sm);flex-wrap:wrap;">
+        <span class="fig" style="font-size:var(--text-lg);font-weight:600;">{{ wo.workorder_id }}</span>
+        <span class="badge {% if wo.work_status == 'Ready' %}badge--ok{% elif wo.work_status == 'Cancelled' %}badge--err{% elif wo.work_status == 'Booked' %}badge--paid{% else %}badge--warn{% endif %}">
+          {{ wo.work_status }}
+        </span>
+        <span class="badge">{{ wo.bay_id }}, {{ wo.tech_name }} (L{{ wo.tech_cert_level }})</span>
+      </div>
+      <div class="cell-sub" style="margin-top:var(--space-2xs);">
+        Vehicle: {{ wo.vehicle_make }} {{ wo.vehicle_model }} ({{ wo.vehicle_id }}, {{ wo.plate_no }}) &middot;
+        Customer: {{ wo.owner_name }} &middot;
+        Package: {{ wo.servicepkg_id }} {{ wo.package_name }}
+      </div>
+    </div>
+    <div class="fig cell-sub">
+      Scheduled: {{ wo.start_datetime.strftime('%Y-%m-%d %H:%M') }} to {{ wo.est_completion_datetime.strftime('%H:%M') }}
+      {% if wo.actual_completion_datetime %}
+      <br>Actual completion: {{ wo.actual_completion_datetime.strftime('%Y-%m-%d %H:%M') }}
+      {% endif %}
+    </div>
+  </div>
+
+  <div style="display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:var(--space-xs);">
+    {% for stage in work_statuses %}
+    <div class="badge {% if wo.work_status == stage %}badge--paid{% endif %}" style="min-height:var(--size-control-sm);padding-inline:var(--space-sm);justify-content:center;">
+      {{ loop.index }}. {{ stage }}
+    </div>
+    {% endfor %}
+  </div>
+</section>
+
+<div class="grid-2">
+  <section class="sheet form-stack">
+    <div class="band-head" style="margin-bottom:0;">
+      <h2 class="band-title">Consumed parts ledger</h2>
+      <span class="band-meta">{{ wo.used_parts|length }} part line(s)</span>
+    </div>
+    <div class="table-wrap">
+    <table class="data-tbl">
+      <thead>
+        <tr>
+          <th>Part ID</th>
+          <th>Description</th>
+          <th class="right">Qty used</th>
+          <th class="right">Snapshot price</th>
+          <th class="right">Line total</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for item in wo.used_parts %}
+        <tr>
+          <td class="fig" style="font-weight:500;">{{ item.part_id }}</td>
+          <td>{{ item.part_name }}</td>
+          <td class="right fig">{{ item.quantity_used }}</td>
+          <td class="right fig nowrap">RM {{ "{:,.2f}".format(item.unit_price_snapshot) }}</td>
+          <td class="right fig nowrap" style="font-weight:500;">RM {{ "{:,.2f}".format(item.line_total) }}</td>
+        </tr>
+        {% else %}
+        <tr><td colspan="5" class="cell-sub">No spare parts logged for this work order yet.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    </div>
+
+    <div class="field" style="margin-top:var(--space-xs);">
+      <div class="field-label">Current diagnostic notes</div>
+      <div class="textarea-box">{{ wo.diagnostic_notes or 'No diagnostic notes recorded yet.' }}</div>
+    </div>
+  </section>
+
+  {% set is_locked = wo.work_status in ('Ready', 'Cancelled') %}
+  {% set form_disabled = is_locked or not can_execute %}
+  {% if can_execute %}
+  <form method="POST" action="{{ url_for('m4.workorder_execute', workorder_id=wo.workorder_id) }}" class="sheet form-stack">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <div class="band-head" style="margin-bottom:0;">
+      <h2 class="band-title">Stage progression, parts &amp; HV QC sign-off</h2>
+      <div style="display:flex;gap:var(--space-xs);align-items:center;">
+        {% if is_locked %}
+        <span class="badge badge--warn">Locked ({{ wo.work_status }})</span>
+        {% endif %}
+        <span class="badge {% if wo.qc_result == 'Passed' %}badge--ok{% elif wo.qc_result == 'Failed' %}badge--err{% else %}badge--warn{% endif %}">
+          QC {{ wo.qc_result }}
+        </span>
+      </div>
+    </div>
+
+    <div class="form-grid-2">
+      <div class="field">
+        <label class="field-label" for="work_status">Work status target</label>
+        <select id="work_status" name="work_status" class="input" {% if form_disabled %}disabled{% endif %}>
+          {% for st in work_statuses %}
+          <option value="{{ st }}" {% if wo.work_status == st %}selected{% endif %}>{{ st }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="field">
+        <label class="field-label" for="qc_result">QC inspection result</label>
+        <select id="qc_result" name="qc_result" class="input" {% if form_disabled %}disabled{% endif %}>
+          {% for qc in qc_results %}
+          <option value="{{ qc }}" {% if wo.qc_result == qc %}selected{% endif %}>{{ qc }}</option>
+          {% endfor %}
+        </select>
+      </div>
+    </div>
+
+    <div class="field">
+      <label class="field-label" for="diagnostic_notes">Technician diagnostic notes (required for Ready)</label>
+      <textarea id="diagnostic_notes" name="diagnostic_notes" rows="3" class="input" placeholder="Record fault findings, BMS readings, and repair actions..." {% if form_disabled %}disabled{% endif %}>{{ wo.diagnostic_notes or '' }}</textarea>
+    </div>
+
+    <div class="field">
+      <label class="field-label" for="qc_remarks">QC safety remarks</label>
+      <input id="qc_remarks" type="text" name="qc_remarks" value="{{ wo.qc_remarks or '' }}" class="input" placeholder="e.g., HV isolation resistance > 500 MOhm verified" {% if form_disabled %}disabled{% endif %}>
+    </div>
+
+    <div class="form-grid-2">
+      <div class="field">
+        <label class="field-label" for="part_id">Consume spare part (optional)</label>
+        <select id="part_id" name="part_id" class="input" {% if form_disabled %}disabled{% endif %}>
+          <option value="">-- No part deduction --</option>
+          {% for sp in spare_parts %}
+          <option value="{{ sp.part_id }}">{{ sp.part_id }} &mdash; {{ sp.part_name }} (Stock: {{ sp.stock_qty }})</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="field">
+        <label class="field-label" for="quantity_used">Quantity used</label>
+        <input id="quantity_used" type="number" min="1" name="quantity_used" value="1" class="input fig" {% if form_disabled %}disabled{% endif %}>
+      </div>
+    </div>
+
+    <button type="submit" class="btn btn--ink full-w" {% if form_disabled %}disabled{% endif %}>
+      {% if is_locked %}Locked ({{ wo.work_status }}){% else %}Update stage, parts &amp; QC sign-off{% endif %}
+    </button>
+  </form>
+  {% else %}
+  <section class="sheet form-stack">
+    <div class="band-head" style="margin-bottom:0;">
+      <h2 class="band-title">HV QC sign-off summary</h2>
+      <span class="badge">Read-only view</span>
+    </div>
+    <div class="kv-list">
+      <div class="kv-row">
+        <span class="text-ink-2">Work status</span>
+        <span class="badge {% if wo.work_status == 'Ready' %}badge--ok{% elif wo.work_status == 'Cancelled' %}badge--err{% else %}badge--warn{% endif %}">{{ wo.work_status }}</span>
+      </div>
+      <div class="kv-row">
+        <span class="text-ink-2">QC inspection result</span>
+        <span class="badge {% if wo.qc_result == 'Passed' %}badge--ok{% elif wo.qc_result == 'Failed' %}badge--err{% else %}badge--warn{% endif %}">QC {{ wo.qc_result }}</span>
+      </div>
+      <div class="kv-row">
+        <span class="text-ink-2">QC safety remarks</span>
+        <span>{{ wo.qc_remarks or 'No remarks recorded.' }}</span>
+      </div>
+    </div>
+  </section>
+  {% endif %}
+</div>
+{% endblock %}

@@ -1,0 +1,185 @@
+{% extends "layout/base.html" %}
+{% block title %}Bay schedule &amp; technician roster, VoltFleet{% endblock %}
+{% block page_title %}Bay schedule &amp; technician roster{% endblock %}
+{% block page_subtitle %}Daily HV isolation bay occupancy &amp; technician workloads{% endblock %}
+
+{% block topbar_actions %}
+{% if can_dispatch %}
+<a href="{{ url_for('m4.dispatch') }}" class="btn btn--ink">
+  <span class="icon-box"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg></span>
+  <span>Schedule work order</span>
+</a>
+{% endif %}
+{% endblock %}
+
+{% block content %}
+<form method="GET" action="{{ url_for('m4.schedule') }}" class="filter-bar" style="flex-wrap:wrap;gap:var(--space-xs);">
+  <div class="filter-controls" style="flex-wrap:wrap;">
+    <input type="text" name="date" value="{{ filters.date }}" placeholder="YYYY-MM-DD" class="input input--sm fig" style="width:150px;" aria-label="Filter date">
+    <select name="bay_id" class="input input--sm" style="width:165px;" aria-label="Service bay">
+      <option value="All">Bay: All bays</option>
+      {% for b in bays %}
+      <option value="{{ b.bay_id }}" {% if filters.bay_id == b.bay_id %}selected{% endif %}>{{ b.bay_id }} ({{ b.bay_status }})</option>
+      {% endfor %}
+    </select>
+    <select name="technician_id" class="input input--sm" style="width:185px;" aria-label="Technician">
+      <option value="All">Tech: All technicians</option>
+      {% for t in technicians %}
+      <option value="{{ t.technician_id }}" {% if filters.technician_id == t.technician_id %}selected{% endif %}>{{ t.tech_name }}</option>
+      {% endfor %}
+    </select>
+    <select name="work_status" class="input input--sm" style="width:165px;" aria-label="Work status">
+      <option value="All">Work status: All</option>
+      {% for st in work_statuses %}
+      <option value="{{ st }}" {% if filters.work_status == st %}selected{% endif %}>{{ st }}</option>
+      {% endfor %}
+    </select>
+    <button type="submit" class="btn btn--card btn--sm">Filter</button>
+    <a href="{{ url_for('m4.schedule') }}" class="btn btn--quiet btn--sm">Reset</a>
+  </div>
+  <div class="band-meta">{{ bays|length }} workshop bays, {{ technicians|length }} certified technicians</div>
+</form>
+
+<section class="sheet">
+  <div class="band-head">
+    <div>
+      <h2 class="band-title">High-voltage bay timeline (08:00 to 18:00)</h2>
+      <div class="band-meta">Occupancy across {{ bays|length }} workshop bays{% if filters.date %} on {{ filters.date }}{% endif %}</div>
+    </div>
+    <div style="display:flex;gap:var(--space-md);font-size:var(--text-xs);color:var(--color-ink-2);">
+      <span class="text-warn">Diagnostic / Repairing / QC</span>
+      <span class="text-paid">Booked</span>
+      <span class="text-ok">Ready</span>
+    </div>
+  </div>
+
+  <div class="gantt-axis">
+    <div class="cell-sub" style="font-weight:500;">Service bay</div>
+    <div class="gantt-hours fig">
+      <span>08:00</span><span>09:00</span><span>10:00</span><span>11:00</span><span>12:00</span>
+      <span>13:00</span><span>14:00</span><span>15:00</span><span>16:00</span><span>17:00</span>
+    </div>
+  </div>
+
+  <div class="form-stack" style="margin-top:var(--space-sm);">
+    {% set dates_to_render = schedule_dates if (schedule_dates is defined and schedule_dates) else [''] %}
+    {% for gdate in dates_to_render %}
+      {% set is_first_date = loop.first %}
+      {% if gdate and not filters.date %}
+      <div class="band-meta fig" style="padding-top:var(--space-xs);font-weight:600;">Schedule date: {{ gdate }}</div>
+      {% endif %}
+      {% for bay in bays if filters.bay_id == 'All' or bay.bay_id == filters.bay_id %}
+      {% set bay_wos = work_orders | selectattr("bay_id", "equalto", bay.bay_id) | rejectattr("work_status", "equalto", "Cancelled") | list %}
+      {% if gdate %}{% set bay_wos = bay_wos | selectattr("schedule_date", "equalto", gdate) | list %}{% endif %}
+      {% if bay_wos or is_first_date %}
+      {% set lane_count = bay_date_lanes.get((gdate, bay.bay_id), 1) if (bay_date_lanes is defined and gdate) else (bay_lanes.get(bay.bay_id, 1) if bay_lanes is defined else 1) %}
+      <div class="gantt-row">
+        <div>
+          <div style="font-weight:500;">{{ bay.bay_id }}</div>
+          <div class="fig cell-sub">{{ "%.0f"|format(bay.max_voltage_rating_v) }} V, Min Cert L{{ bay.min_cert_required }} ({{ bay.bay_status }})</div>
+        </div>
+        <div class="gantt-track" style="{% if bay_wos %}padding:0;height:{{ lane_count * 38 }}px;{% endif %}">
+          {% if bay_wos %}
+            {% for wo in bay_wos %}
+            {% set top_px = 4 + (wo.gantt_lane | default(0)) * 38 %}
+            <a href="{{ url_for('m4.workorder_detail', workorder_id=wo.workorder_id) }}"
+               class="{% if wo.work_status == 'Ready' %}gantt-block-ready{% elif wo.work_status == 'Booked' %}gantt-block-booked{% else %}gantt-block-repair{% endif %}"
+               style="left:{{ wo.left_pct }}%;width:{{ wo.width_pct }}%;top:{{ top_px }}px;height:30px;bottom:auto;text-decoration:none;color:inherit;"
+               title="{{ wo.workorder_id }} {{ wo.vehicle_make }} {{ wo.vehicle_model }} ({{ wo.start_datetime.strftime('%H:%M') }}–{{ wo.est_completion_datetime.strftime('%H:%M') }}, {{ wo.work_status }})">
+              <span style="font-weight:500;overflow:hidden;text-overflow:ellipsis;">{{ wo.workorder_id }} {{ wo.vehicle_make }}</span>
+              <span class="fig">{{ wo.start_datetime.strftime('%H:%M') }}–{{ wo.est_completion_datetime.strftime('%H:%M') }}</span>
+            </a>
+            {% if wo.buffer_width_pct > 0 %}
+            <div class="gantt-block-buffer"
+                 style="left:{{ wo.buffer_left_pct }}%;width:{{ wo.buffer_width_pct }}%;top:{{ top_px }}px;height:30px;bottom:auto;"
+                 title="30-min turnaround buffer">30m</div>
+            {% endif %}
+            {% endfor %}
+          {% else %}
+            {% if filters.technician_id != 'All' or filters.work_status != 'All' %}
+            <span class="cell-sub">No matching orders</span>
+            {% else %}
+            <span class="cell-sub text-ok">Open for Cert L{{ bay.min_cert_required }} &amp; below</span>
+            {% endif %}
+          {% endif %}
+        </div>
+      </div>
+      {% endif %}
+      {% endfor %}
+    {% endfor %}
+  </div>
+</section>
+
+<div class="grid-2">
+  <section>
+    <div class="band-head">
+      <h2 class="band-title">Certified EV technician roster</h2>
+      <span class="band-meta">{{ technicians|length }} technicians</span>
+    </div>
+    <div class="table-wrap">
+    <table class="data-tbl">
+      <thead>
+        <tr>
+          <th>Technician</th>
+          <th>Cert level</th>
+          <th>Active queue</th>
+          <th class="right">Rate / hr</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for tech in technicians %}
+        <tr>
+          <td>
+            <strong>{{ tech.tech_name }}</strong>
+            <div class="cell-sub">{{ tech.technician_id }} &middot; {{ tech.specialization }}</div>
+          </td>
+          <td>
+            <span class="badge {% if tech.cert_level == 3 %}badge--err{% elif tech.cert_level == 2 %}badge--warn{% endif %}">Level {{ tech.cert_level }}</span>
+          </td>
+          <td class="fig nowrap">{{ tech.active_queue_count }} WO ({{ "%.1f"|format(tech.active_queue_hours) }}h)</td>
+          <td class="right fig nowrap">RM {{ "%.2f"|format(tech.hourly_rate) }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    </div>
+  </section>
+
+  <section class="well">
+    <div class="band-head">
+      <h2 class="band-title">Scheduled work orders</h2>
+      <span class="band-meta">{{ work_orders|length }} matching</span>
+    </div>
+    <div class="kv-list">
+      {% for wo in work_orders %}
+      <div class="kv-row">
+        <div class="cell-stack">
+          <div class="fig" style="font-weight:500;">
+            <a href="{{ url_for('m4.workorder_detail', workorder_id=wo.workorder_id) }}" style="color:inherit;">{{ wo.workorder_id }}</a>
+            &mdash; {{ wo.vehicle_make }} {{ wo.vehicle_model }} ({{ wo.plate_no }})
+          </div>
+          <div class="cell-sub">
+            {{ wo.bay_id }} &middot; {{ wo.tech_name }} &middot;
+            <span class="fig">{{ wo.start_datetime.strftime('%Y-%m-%d %H:%M') }} to {{ wo.est_completion_datetime.strftime('%H:%M') }}</span>
+          </div>
+        </div>
+        <div style="display:flex;align-items:center;gap:var(--space-xs);">
+          <span class="badge {% if wo.work_status == 'Ready' %}badge--ok{% elif wo.work_status == 'Cancelled' %}badge--err{% elif wo.work_status == 'Booked' %}badge--paid{% else %}badge--warn{% endif %}">
+            {{ wo.work_status }}
+          </span>
+          <a href="{{ url_for('m4.workorder_detail', workorder_id=wo.workorder_id) }}" class="btn btn--card btn--sm">Open</a>
+          {% if can_dispatch and wo.work_status == 'Booked' %}
+          <form method="POST" action="{{ url_for('m4.cancel_wo', workorder_id=wo.workorder_id) }}" style="margin:0;">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <button type="submit" class="btn btn--danger btn--sm">Cancel</button>
+          </form>
+          {% endif %}
+        </div>
+      </div>
+      {% else %}
+      <div class="cell-sub">No work orders match the current filter criteria.</div>
+      {% endfor %}
+    </div>
+  </section>
+</div>
+{% endblock %}

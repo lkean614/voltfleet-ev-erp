@@ -1,0 +1,136 @@
+{% extends "layout/base.html" %}
+{% block title %}Staff & Access, VoltFleet{% endblock %}
+{% block page_title %}Staff &amp; access management{% endblock %}
+{% block page_subtitle %}Administrator governance, RBAC roles, and demo database reset{% endblock %}
+
+{% block topbar_actions %}
+{% if allow_demo_reset %}
+<form method="POST" action="{{ url_for('admin.reset_db') }}" onsubmit="return confirm('Restore deterministic demo seed data? All unsaved changes in the active schema will be reset.');">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <button type="submit" class="btn btn--ghost">Reset Demo DB</button>
+</form>
+{% endif %}
+{% endblock %}
+
+{% block content %}
+<div class="grid-5-7" style="grid-template-columns:minmax(260px,300px) minmax(0,1fr);">
+  <section class="sheet">
+    <div class="band-head">
+      <div>
+        <h2 class="band-title">Create Staff User</h2>
+        <div class="band-meta">Provision a new login account with salted password hash</div>
+      </div>
+    </div>
+
+    <form method="POST" action="{{ url_for('admin.staff_create') }}" class="form-stack">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <div class="field">
+        <label for="full_name" class="field-label">Full name</label>
+        <input id="full_name" name="full_name" type="text" class="input" required placeholder="e.g. Nurul Aina">
+      </div>
+
+      <div class="field">
+        <label for="email" class="field-label">Staff email</label>
+        <input id="email" name="email" type="email" class="input fig" required placeholder="nurul.aina@voltfleet.my">
+      </div>
+
+      <div class="field">
+        <label for="password" class="field-label">Initial password</label>
+        <input id="password" name="password" type="password" class="input" required minlength="6" placeholder="Minimum 6 characters">
+      </div>
+
+      <div class="field">
+        <label for="role" class="field-label">RBAC role</label>
+        <select id="role" name="role" class="input" required>
+          {% for r in roles %}
+          <option value="{{ r }}">{{ r.replace('_', ' ') }}</option>
+          {% endfor %}
+        </select>
+      </div>
+
+      <div class="field">
+        <label for="technician_id" class="field-label">Linked technician (optional)</label>
+        <select id="technician_id" name="technician_id" class="input">
+          <option value="">None (non-technician or unlinked)</option>
+          {% for tech in technicians %}
+          <option value="{{ tech.technician_id }}">{{ tech.technician_id }} — {{ tech.tech_name }} (L{{ tech.cert_level }})</option>
+          {% endfor %}
+        </select>
+      </div>
+
+      <button type="submit" class="btn btn--ink full-w">Create staff account</button>
+    </form>
+  </section>
+
+  <section class="sheet">
+    <div class="band-head">
+      <div>
+        <h2 class="band-title">Staff Directory</h2>
+        <div class="band-meta">{{ staff_users|length }} registered accounts</div>
+      </div>
+    </div>
+
+    <div class="table-wrap">
+    <table class="data-tbl">
+      <thead>
+        <tr>
+          <th>Staff</th>
+          <th>Role &amp; technician</th>
+          <th>Status</th>
+          <th>Actions</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for s in staff_users %}
+        <tr>
+          <td>
+            <div class="cell-stack">
+              <div style="font-weight:500;">{{ s.full_name }} <span class="tag-code">{{ s.staff_id }}</span></div>
+              <div class="cell-sub fig">{{ s.email }}</div>
+            </div>
+          </td>
+          <td>
+            <form method="POST" action="{{ url_for('admin.staff_update', staff_id=s.staff_id) }}" style="display:flex;flex-direction:column;gap:var(--space-2xs);">
+              <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+              <select name="role" class="input" aria-label="Role for {{ s.staff_id }}" style="height:var(--size-control-sm);">
+                {% for r in roles %}
+                <option value="{{ r }}" {% if s.role == r %}selected{% endif %}>{{ r.replace('_', ' ') }}</option>
+                {% endfor %}
+              </select>
+              <select name="technician_id" class="input" aria-label="Technician for {{ s.staff_id }}" style="height:var(--size-control-sm);">
+                <option value="">No linked technician</option>
+                {% for tech in technicians %}
+                <option value="{{ tech.technician_id }}" {% if s.technician_id == tech.technician_id %}selected{% endif %}>{{ tech.technician_id }} — {{ tech.tech_name }}</option>
+                {% endfor %}
+              </select>
+              <button type="submit" class="btn btn--card" style="height:var(--size-control-sm);">Save role/link</button>
+            </form>
+          </td>
+          <td>
+            <span class="badge {% if s.account_status == 'Active' %}badge--ok{% else %}badge--err{% endif %}">{{ s.account_status }}</span>
+          </td>
+          <td>
+            <div style="display:flex;flex-direction:column;gap:var(--space-2xs);">
+              <form method="POST" action="{{ url_for('admin.staff_reset_password', staff_id=s.staff_id) }}" style="display:flex;gap:var(--space-2xs);">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                <input name="new_password" type="password" class="input" required minlength="6" placeholder="New password" aria-label="New password for {{ s.staff_id }}" style="height:var(--size-control-sm);min-width:96px;">
+                <button type="submit" class="btn btn--card" style="height:var(--size-control-sm);">Reset PW</button>
+              </form>
+              <form method="POST" action="{{ url_for('admin.staff_toggle_status', staff_id=s.staff_id) }}">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                {% if s.account_status == 'Active' %}
+                <button type="submit" class="btn btn--ghost full-w" style="height:var(--size-control-sm);">Deactivate</button>
+                {% else %}
+                <button type="submit" class="btn btn--card full-w" style="height:var(--size-control-sm);">Reactivate</button>
+                {% endif %}
+              </form>
+            </div>
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    </div>
+  </section>
+</div>
+{% endblock %}

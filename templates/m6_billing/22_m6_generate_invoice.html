@@ -1,0 +1,87 @@
+{% extends "layout/base.html" %}
+{% block title %}Generate Invoice — VoltFleet ERP{% endblock %}
+{% block page_title %}Generate service invoice{% endblock %}
+{% block page_subtitle %}Process 6.1: Itemized parts-plus-labor billing &amp; UF-3 warranty adjudication{% endblock %}
+
+{% block topbar_actions %}
+<a href="{{ url_for('m6.billing') }}" class="btn btn--card">
+  <span>Back to ledger</span>
+</a>
+{% endblock %}
+
+{% block content %}
+<form method="POST" action="{{ url_for('m6.create_invoice_submit') }}" class="well form-stack" style="max-width:760px;">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <div class="band-head" style="margin-bottom:0;">
+    <div>
+      <h2 class="band-title">Work order &amp; warranty claim details</h2>
+      <div class="band-meta">Only Ready + QC-Passed Work Orders without an active invoice are eligible</div>
+    </div>
+  </div>
+
+  <div class="field">
+    <label class="field-label" for="workorder_id">Completed work order</label>
+    <select id="workorder_id" name="workorder_id" class="input" required>
+      <option value="">-- Select Ready Work Order --</option>
+      {% for wo in billable_workorders %}
+      <option value="{{ wo.workorder_id }}" {% if preselect_wo == wo.workorder_id %}selected{% endif %}>
+        {{ wo.workorder_id }} · {{ wo.vehicle_make }} {{ wo.vehicle_model }} ({{ wo.plate_no }}) · {{ wo.package_name }} (Labor RM {{ "{:,.2f}".format(wo.labor_subtotal) }})
+      </option>
+      {% endfor %}
+    </select>
+  </div>
+
+  <div class="form-grid-2">
+    <div class="field">
+      <label class="field-label" for="replacement_battery_sn">Replacement battery pack (optional)</label>
+      <select id="replacement_battery_sn" name="replacement_battery_sn" class="input">
+        <option value="">No battery swap</option>
+        {% for b in available_batteries %}
+        <option value="{{ b.battery_serial_no }}">
+          {{ b.battery_serial_no }} · {{ b.part_name }} (SoH {{ b.soh_pct }}%, RM {{ "{:,.2f}".format(b.unit_cost) }})
+        </option>
+        {% endfor %}
+      </select>
+    </div>
+    <div class="field">
+      <label class="field-label" for="tested_soh_pct">Tested degraded SoH % (blank = no claim)</label>
+      <input id="tested_soh_pct" name="tested_soh_pct" type="number" step="0.01" value="{{ prefill.tested_soh_pct if prefill else '' }}" placeholder="e.g. 66.50" class="input fig">
+    </div>
+  </div>
+
+  <div class="form-grid-2">
+    <div class="field">
+      <label class="field-label" for="invoice_date">Invoice date</label>
+      <input id="invoice_date" name="invoice_date" type="date" value="{{ prefill.invoice_date if prefill else today }}" class="input fig" required>
+    </div>
+    <div class="field">
+      <label class="field-label" for="claim_mileage_km">Claim mileage km (blank = vehicle current)</label>
+      <input id="claim_mileage_km" name="claim_mileage_km" type="number" value="{{ prefill.claim_mileage_km if prefill else '' }}" placeholder="Auto from vehicle" class="input fig">
+    </div>
+  </div>
+
+  <div class="form-grid-2">
+    <div class="field">
+      <label class="field-label" for="discount_amount">Authorized discount (RM)</label>
+      <input id="discount_amount" name="discount_amount" type="number" step="0.01" value="{{ prefill.discount_amount if prefill else '0.00' }}" class="input fig">
+    </div>
+    <div class="field">
+      <label class="field-label" for="initial_payment_status">Initial payment status</label>
+      <select id="initial_payment_status" name="initial_payment_status" class="input">
+        <option value="Unpaid">Unpaid (Issue immediately)</option>
+        <option value="Draft">Draft (Hold for review)</option>
+      </select>
+    </div>
+  </div>
+
+  <div class="field">
+    <label class="field-label" for="oem_feedback_remarks">OEM claim / billing remarks</label>
+    <input id="oem_feedback_remarks" name="oem_feedback_remarks" type="text" placeholder="Optional OEM portal ref or billing note" class="input">
+  </div>
+
+  <div style="display:flex;justify-content:flex-end;gap:var(--space-xs);">
+    <a href="{{ url_for('m6.billing') }}" class="btn btn--card">Cancel</a>
+    <button type="submit" class="btn btn--ink">Generate itemized invoice</button>
+  </div>
+</form>
+{% endblock %}
